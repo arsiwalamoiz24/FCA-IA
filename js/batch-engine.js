@@ -209,9 +209,138 @@
     };
   }
 
+  /**
+   * Process Costing — Normal & Abnormal Loss / Gain (Module 4).
+   *   Normal loss units   = Input × Normal loss %
+   *   Expected output     = Input − Normal loss
+   *   Abnormal loss units = Expected − Actual   (if Actual > Expected → Abnormal GAIN)
+   *   Net process cost    = Materials + Labour + Overheads − Scrap value of normal loss
+   *   Cost per unit       = Net process cost ÷ Expected output
+   *   Good output value   = Actual output × Cost per unit
+   *   Abnormal loss value = Abnormal units × Cost per unit  → written off to Costing P&L
+   */
+  function evaluateProcessLoss(params) {
+    var p = params || {};
+    var input = Math.max(0, Number(p.inputUnits) || 0);
+    var mat = Math.max(0, Number(p.materialCost) || 0);
+    var lab = Math.max(0, Number(p.labourCost) || 0);
+    var oh = Math.max(0, Number(p.overheadCost) || 0);
+    var nlPct = Math.min(100, Math.max(0, Number(p.normalLossPct) || 0));
+    var scrapRate = Math.max(0, Number(p.scrapValuePerUnit) || 0);
+    var actual = Math.max(0, Number(p.actualOutput) || 0);
+
+    var normalLossUnits = input * nlPct / 100;
+    var expectedOutput = input - normalLossUnits;
+    if (input <= 0 || expectedOutput <= 0) {
+      return { valid: false, error: 'Input units must be positive and the normal loss % below 100.' };
+    }
+    var diff = expectedOutput - actual;
+    var abnormalLossUnits = diff > 1e-9 ? diff : 0;
+    var abnormalGainUnits = diff < -1e-9 ? -diff : 0;
+
+    var grossCost = round2(mat + lab + oh);
+    var normalLossScrap = round2(normalLossUnits * scrapRate);
+    var netCost = round2(grossCost - normalLossScrap);
+    var ratePerUnit = netCost / expectedOutput; // full precision, as in the tutorial answers
+
+    var abnormalLossValue = round2(abnormalLossUnits * ratePerUnit);
+    var abnormalGainValue = round2(abnormalGainUnits * ratePerUnit);
+    // Good output takes the balance so the Process A/c always agrees to the paisa
+    var goodOutputValue = abnormalGainUnits > 0 ? round2(netCost + abnormalGainValue) : round2(netCost - abnormalLossValue);
+
+    // Abnormal Loss / Gain A/c: net effect on Costing P&L after scrap
+    var abnormalScrap = round2((abnormalLossUnits || abnormalGainUnits) * scrapRate);
+    var netToCostingPL = abnormalLossUnits > 0
+      ? round2(abnormalLossValue - abnormalScrap)   // debit (loss) to Costing P&L
+      : round2(abnormalGainValue - abnormalScrap);  // credit (gain) to Costing P&L
+
+    var dr = [
+      { particulars: 'To Direct Materials', units: input, amount: round2(mat) },
+      { particulars: 'To Direct Labour', units: null, amount: round2(lab) },
+      { particulars: 'To Overheads', units: null, amount: round2(oh) }
+    ];
+    var cr = [
+      { particulars: 'By Normal Loss A/c (scrap)', units: normalLossUnits, amount: normalLossScrap }
+    ];
+    if (abnormalGainUnits > 0) dr.push({ particulars: 'To Abnormal Gain A/c', units: abnormalGainUnits, amount: abnormalGainValue });
+    if (abnormalLossUnits > 0) cr.push({ particulars: 'By Abnormal Loss A/c', units: abnormalLossUnits, amount: abnormalLossValue });
+    cr.push({ particulars: 'By Output transferred', units: actual, amount: goodOutputValue });
+    var sum = function (arr, k) { return arr.reduce(function (s, r) { return s + (Number(r[k]) || 0); }, 0); };
+
+    return {
+      valid: true,
+      inputUnits: input,
+      normalLossPct: nlPct,
+      normalLossUnits: round2(normalLossUnits),
+      expectedOutput: round2(expectedOutput),
+      actualOutput: actual,
+      abnormalLossUnits: round2(abnormalLossUnits),
+      abnormalGainUnits: round2(abnormalGainUnits),
+      grossCost: grossCost,
+      normalLossScrap: normalLossScrap,
+      netCost: netCost,
+      ratePerUnit: round2(ratePerUnit),
+      ratePerUnitExact: ratePerUnit,
+      goodOutputValue: goodOutputValue,
+      abnormalLossValue: abnormalLossValue,
+      abnormalGainValue: abnormalGainValue,
+      abnormalScrapValue: abnormalScrap,
+      netToCostingPL: netToCostingPL,
+      processAccount: {
+        dr: dr, cr: cr,
+        drUnits: round2(sum(dr, 'units')), crUnits: round2(sum(cr, 'units')),
+        drTotal: round2(sum(dr, 'amount')), crTotal: round2(sum(cr, 'amount'))
+      }
+    };
+  }
+
+  /**
+   * Marginal Costing & Break-Even Analysis (Module 4).
+   *   Contribution / unit = Selling price − Variable cost
+   *   P/V ratio           = Contribution ÷ Selling price × 100
+   *   BEP (units)         = Fixed cost ÷ Contribution per unit
+   *   Margin of safety    = Actual sales − Break-even sales
+   *   Units for target    = (Fixed cost + Target profit) ÷ Contribution per unit
+   */
+  function evaluateBreakEven(params) {
+    var p = params || {};
+    var sp = Math.max(0, Number(p.sellingPrice) || 0);
+    var vc = Math.max(0, Number(p.variableCost) || 0);
+    var fc = Math.max(0, Number(p.fixedCost) || 0);
+    var units = Math.max(0, Number(p.actualUnits) || 0);
+    var target = Math.max(0, Number(p.targetProfit) || 0);
+    var c = sp - vc;
+    if (sp <= 0 || c <= 0) {
+      return { valid: false, error: 'Selling price must exceed variable cost per unit (contribution must be positive).' };
+    }
+    var bepUnits = fc / c;
+    var targetUnits = (fc + target) / c;
+    var mosUnits = units - bepUnits;
+    return {
+      valid: true,
+      sellingPrice: round2(sp),
+      variableCost: round2(vc),
+      fixedCost: round2(fc),
+      actualUnits: units,
+      contributionPerUnit: round2(c),
+      pvRatio: round2(c / sp * 100),
+      bepUnits: round2(bepUnits),
+      bepSales: round2(bepUnits * sp),
+      mosUnits: round2(mosUnits),
+      mosSales: round2(mosUnits * sp),
+      mosPct: units > 0 ? round2(mosUnits / units * 100) : 0,
+      profitAtActual: round2(units * c - fc),
+      targetProfit: round2(target),
+      targetUnits: round2(targetUnits),
+      targetSales: round2(targetUnits * sp)
+    };
+  }
+
   return {
     calculateEBQ: calculateEBQ,
     buildEBQChartSVG: buildEBQChartSVG,
-    evaluateMakeOrBuy: evaluateMakeOrBuy
+    evaluateMakeOrBuy: evaluateMakeOrBuy,
+    evaluateProcessLoss: evaluateProcessLoss,
+    evaluateBreakEven: evaluateBreakEven
   };
 }));

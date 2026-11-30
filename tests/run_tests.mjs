@@ -346,4 +346,108 @@ test('22. Default workspace values match what the estimator computes for the def
   assert.equal(Costing.calculateJobCostSheet(defaults.costInputs).quotationPrice, 24021.34);
 });
 
+// ---------------------------------------------------------------------------
+// Syllabus formulas, checked against the FCA slide and tutorial answer keys
+// ---------------------------------------------------------------------------
+test('23. Normal & abnormal loss: Tutorial 9 (5,000 units, 10% NL, scrap ₹2, 4,000 good)', () => {
+  const r = Batch.evaluateProcessLoss({ inputUnits: 5000, materialCost: 100000, labourCost: 30000, overheadCost: 25000,
+    normalLossPct: 10, scrapValuePerUnit: 2, actualOutput: 4000 });
+  assert.equal(r.normalLossUnits, 500);
+  assert.equal(r.expectedOutput, 4500);
+  assert.equal(r.abnormalLossUnits, 500);
+  assert.equal(r.netCost, 154000);
+  assert.equal(r.ratePerUnit, 34.22);
+  assert.equal(Math.round(r.goodOutputValue), 136889);   // answer key: 1,36,889
+  assert.equal(Math.round(r.abnormalLossValue), 17111);  // answer key: 17,111
+  assert.equal(r.processAccount.drTotal, 155000);
+  assert.equal(r.processAccount.crTotal, 155000);
+  assert.equal(r.processAccount.drUnits, r.processAccount.crUnits);
+});
+
+test('24. Normal & abnormal loss: Apex Chemicals (slide) and HydroGlow (slide)', () => {
+  const a = Batch.evaluateProcessLoss({ inputUnits: 10000, materialCost: 100000, labourCost: 26000, overheadCost: 20000,
+    normalLossPct: 10, scrapValuePerUnit: 2, actualOutput: 8500 });
+  assert.equal(a.ratePerUnit, 16);
+  assert.equal(a.goodOutputValue, 136000);
+  assert.equal(a.abnormalLossValue, 8000);
+  const h = Batch.evaluateProcessLoss({ inputUnits: 15000, materialCost: 225000, labourCost: 64000, overheadCost: 40000,
+    normalLossPct: 8, scrapValuePerUnit: 3, actualOutput: 13200 });
+  assert.equal(h.normalLossUnits, 1200);
+  assert.equal(h.expectedOutput, 13800);
+  assert.equal(h.abnormalLossUnits, 600);
+  assert.equal(h.ratePerUnit, 23.58);
+});
+
+test('25. Abnormal GAIN when actual output beats expected output (Process A/c still agrees)', () => {
+  const g = Batch.evaluateProcessLoss({ inputUnits: 10000, materialCost: 100000, labourCost: 26000, overheadCost: 20000,
+    normalLossPct: 10, scrapValuePerUnit: 2, actualOutput: 9200 });
+  assert.equal(g.abnormalGainUnits, 200);
+  assert.equal(g.abnormalGainValue, 3200);
+  assert.equal(g.goodOutputValue, 147200);
+  assert.equal(g.processAccount.drTotal, g.processAccount.crTotal);
+  assert.equal(g.netToCostingPL, 2800); // 3,200 gain − 400 scrap income forgone
+});
+
+test('26. Cost sheet with WIP, finished goods & scrap: Tutorial 8 (Works ₹9L, COP ₹12L, COS ₹12.5L, Sales ₹13,88,889)', () => {
+  const r = Costing.calculateJobCostSheet({ quantity: 1, directMaterial: 1000000, factoryOhMode: 'fixed', factoryOhFixed: 100000,
+    openingWip: 100000, closingWip: 200000, scrapCredit: 100000, adminOhMode: 'fixed', adminOhFixed: 300000,
+    openingFg: 50000, closingFg: 100000, sellingOhMode: 'fixed', sellingOhFixed: 100000, profitMode: 'margin_sales', profitPct: 10 });
+  assert.equal(r.worksCost, 900000);
+  assert.equal(r.costOfProduction, 1200000);
+  assert.equal(r.costOfGoodsSold, 1150000);
+  assert.equal(r.costOfSales, 1250000);
+  assert.equal(Math.round(r.quotationPrice), 1388889);
+});
+
+test('27. Raw-material stock + full adjustments: Module 3 slide 40 (Sales ₹12,35,000)', () => {
+  const r = Costing.calculateJobCostSheet({ quantity: 1000, useRmStock: true, rmOpening: 50000, rmPurchases: 500000,
+    rmClosing: 75000, rmFreight: 10000, labourHours: 1, labourRate: 200000, directExpenses: 100000,
+    factoryOhMode: 'fixed', factoryOhFixed: 150000, openingWip: 100000, closingWip: 125000, scrapCredit: 50000,
+    adminOhMode: 'fixed', adminOhFixed: 100000, openingFg: 150000, closingFg: 100000,
+    sellingOhMode: 'fixed', sellingOhFixed: 75000, profitMode: 'fixed', profitFixed: 150000 });
+  assert.equal(r.directMaterial, 485000);
+  assert.equal(r.primeCost, 785000);
+  assert.equal(r.worksCost, 860000);
+  assert.equal(r.costOfProduction, 960000);
+  assert.equal(r.costOfGoodsSold, 1010000);
+  assert.equal(r.costOfSales, 1085000);
+  assert.equal(r.quotationPrice, 1235000);
+  assert.equal(r.conversionCost, 350000); // DL 2,00,000 + FOH 1,50,000
+});
+
+test('28. Break-even & margin of safety: steel bottles (slide) and Tutorial 9 (BEP 10 units)', () => {
+  const b = Batch.evaluateBreakEven({ sellingPrice: 500, variableCost: 300, fixedCost: 300000, actualUnits: 1600, targetProfit: 60000 });
+  assert.equal(b.contributionPerUnit, 200);
+  assert.equal(b.pvRatio, 40);
+  assert.equal(b.bepUnits, 1500);
+  assert.equal(b.bepSales, 750000);
+  assert.equal(b.mosUnits, 100);
+  assert.equal(b.targetUnits, 1800);
+  assert.equal(b.targetSales, 900000);
+  assert.equal(Batch.evaluateBreakEven({ sellingPrice: 9000, variableCost: 6000, fixedCost: 30000 }).bepUnits, 10);
+  assert.equal(Batch.evaluateBreakEven({ sellingPrice: 100, variableCost: 120, fixedCost: 1000 }).valid, false);
+});
+
+test('29. Apex job: conversion cost = DL + FOH = ₹4,500 and no stock adjustments by default', () => {
+  const r = Costing.calculateJobCostSheet(APEX_INPUTS);
+  assert.equal(r.conversionCost, 4500);
+  assert.equal(r.hasStockAdjustments, false);
+  assert.equal(r.costOfGoodsSold, r.costOfProduction);
+  assert.equal(r.quotationPrice, 13860);
+});
+
+test('30. "My Job" restores the user\'s own job after Apex or a blank sheet replaced it', () => {
+  const S = globalThis.JobShopState;
+  let st = S.load();
+  const ownQuote = Costing.calculateJobCostSheet(st.costInputs).quotationPrice;
+  st = S.applyPreset(st, 'apex_printers');
+  assert.equal(Costing.calculateJobCostSheet(st.costInputs).quotationPrice, 13860);
+  st = S.applyPreset(st, 'apex_printers');      // pressing Apex twice must not overwrite the saved job
+  st = S.applyPreset(st, 'blank_sheet');
+  assert.equal(Costing.calculateJobCostSheet(st.costInputs).quotationPrice, 0);
+  st = S.applyPreset(st, 'my_job');
+  assert.equal(Costing.calculateJobCostSheet(st.costInputs).quotationPrice, ownQuote);
+  assert.equal(st.jobMeta.jobId, 'JOB-2026-0104');
+});
+
 console.log(`\nAll ${passed} automated verification tests passed.`);

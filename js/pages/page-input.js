@@ -45,7 +45,7 @@
     }
 
     scene = new root.THREE.Scene();
-    scene.background = new root.THREE.Color(0xF4F2EC);
+    scene.background = new root.THREE.Color(0xEEF2F7);
 
     camera = new root.THREE.PerspectiveCamera(40, w / h, 0.1, 2000);
     camera.position.set(95, 75, 95);
@@ -71,7 +71,7 @@
     fillLight.position.set(-100, -60, -80);
     scene.add(fillLight);
 
-    var grid = new root.THREE.GridHelper(140, 14, 0xc8c3b8, 0xe2dfd7);
+    var grid = new root.THREE.GridHelper(140, 14, 0xbfc9d6, 0xdde3ec);
     scene.add(grid);
 
     meshGroup = new root.THREE.Group();
@@ -207,6 +207,7 @@
       var loaderClass = root.THREE && root.THREE.STLLoader ? root.THREE.STLLoader : null;
       var metrics = root.JobShopGeometry.parseStlBufferToMetrics(arrayBuffer, loaderClass);
       currentMetrics = metrics;
+      root.JobShopState.markOwnJob(state); // loading a part makes this the user's own job
 
       state.cadInput.metrics = {
         facetCount: metrics.facetCount,
@@ -259,10 +260,18 @@
     var el = document.getElementById('mesh-metrics-body');
     if (!el || !currentMetrics) return;
     var b = currentMetrics.bboxMm || { x: 0, y: 0, z: 0 };
+    if (currentMetrics.custom) {
+      el.innerHTML = '' +
+        '<tr><td>Part dimensions (X &times; Y &times; Z)<span class="working-subline">Entered by hand &mdash; shown as a box in the viewer</span></td><td class="num">' + b.x + ' &times; ' + b.y + ' &times; ' + b.z + ' mm</td></tr>' +
+        '<tr><td>Solid volume (entered)</td><td class="num"><strong>' + currentMetrics.volumeCm3.toFixed(3) + ' cm&sup3;</strong></td></tr>' +
+        '<tr><td>Bounding envelope volume</td><td class="num">' + currentMetrics.bboxVolumeCm3.toFixed(3) + ' cm&sup3;</td></tr>' +
+        '<tr><td>Fill of bounding box</td><td class="num">' + (currentMetrics.bboxVolumeCm3 > 0 ? (currentMetrics.volumeCm3 / currentMetrics.bboxVolumeCm3 * 100).toFixed(1) : '0.0') + '%</td></tr>';
+      return;
+    }
     el.innerHTML = '' +
       '<tr><td>Bounding Dimensions (X &times; Y &times; Z)</td><td class="num">' + b.x + ' &times; ' + b.y + ' &times; ' + b.z + ' mm</td></tr>' +
       '<tr><td>Net Solid Volume (Divergence Theorem)</td><td class="num"><strong>' + currentMetrics.volumeCm3.toFixed(3) + ' cm&sup3;</strong></td></tr>' +
-      '<tr><td>Total Surface Area</td><td class="num">' + currentMetrics.surfaceAreaCm2.toFixed(2) + ' cm&sup2;</td></tr>' +
+      '<tr><td>Total Surface Area</td><td class="num">' + (currentMetrics.surfaceAreaCm2 == null ? '&mdash;' : currentMetrics.surfaceAreaCm2.toFixed(2) + ' cm&sup2;') + '</td></tr>' +
       '<tr><td>Bounding Envelope Volume</td><td class="num">' + currentMetrics.bboxVolumeCm3.toFixed(3) + ' cm&sup3;</td></tr>' +
       '<tr><td>Triangle Facet Count</td><td class="num">' + currentMetrics.facetCount.toLocaleString('en-IN') + ' tris</td></tr>' +
       (currentMetrics.isClosed === undefined ? '' :
@@ -337,6 +346,80 @@
     document.getElementById('man-de').value = state.costInputs.directExpenses;
     document.getElementById('man-mach-hrs').value = state.costInputs.machineHours;
     document.getElementById('man-mhr').value = state.costInputs.machineHourRate;
+
+    // Custom part (entered by volume)
+    var cp = state.cadInput.customPart || { name: 'Custom part', volumeCm3: 36, x: 50, y: 40, z: 30 };
+    document.getElementById('cp-name').value = cp.name;
+    document.getElementById('cp-volume').value = cp.volumeCm3;
+    document.getElementById('cp-x').value = cp.x;
+    document.getElementById('cp-y').value = cp.y;
+    document.getElementById('cp-z').value = cp.z;
+
+    var myJobBtn = document.getElementById('btn-my-job-1');
+    if (myJobBtn) myJobBtn.disabled = !(state.savedJob && state.jobMeta.presetKey);
+  }
+
+  var BUNDLED_SAMPLES = ['mechanical_bracket.stl', 'cnc_flange_housing.stl', 'calibration_cube.stl'];
+
+  /** Draws a part we only know by its outer size (custom volume, or an uploaded file after a reload) as a box. */
+  function renderBoundingBoxPart(bbox) {
+    if (!root.THREE || !bbox) return;
+    var g = new root.THREE.BoxGeometry(Math.max(1, bbox.x), Math.max(1, bbox.y), Math.max(1, bbox.z)).toNonIndexed();
+    renderGeometryInViewport(g);
+  }
+
+  /** Shows the part saved in state: re-loads a bundled sample, otherwise uses the stored measurements. */
+  function restoreSavedPart() {
+    var sel = state.cadInput.selectedSample;
+    if (state.cadInput.metrics) currentMetrics = state.cadInput.metrics;
+    if (BUNDLED_SAMPLES.indexOf(sel) !== -1) {
+      loadSampleStl(sel);
+      return;
+    }
+    renderBoundingBoxPart(currentMetrics.bboxMm);
+    renderMetricsTable();
+    recalculateAndRender();
+  }
+
+  function applyCustomPart() {
+    var err = document.getElementById('cp-error');
+    var name = document.getElementById('cp-name').value.trim() || 'Custom part';
+    var vol = Number(document.getElementById('cp-volume').value) || 0;
+    var x = Number(document.getElementById('cp-x').value) || 0;
+    var y = Number(document.getElementById('cp-y').value) || 0;
+    var z = Number(document.getElementById('cp-z').value) || 0;
+    var boxCm3 = (x * y * z) / 1000;
+    var problem = vol <= 0 ? 'Enter a volume greater than zero.'
+      : (x <= 0 || y <= 0 || z <= 0) ? 'Enter the part\'s length, width and height in mm (used for the CNC billet).'
+      : vol > boxCm3 + 1e-9 ? 'A ' + x + ' × ' + y + ' × ' + z + ' mm box only holds ' + boxCm3.toFixed(2) + ' cm³, so the volume cannot be ' + vol + ' cm³.'
+      : '';
+    if (problem) {
+      err.textContent = problem;
+      err.style.display = 'block';
+      return;
+    }
+    err.style.display = 'none';
+
+    state.cadInput.customPart = { name: name, volumeCm3: vol, x: x, y: y, z: z };
+    currentMetrics = {
+      facetCount: 0,
+      bboxMm: { x: x, y: y, z: z },
+      volumeCm3: Math.round(vol * 1000) / 1000,
+      surfaceAreaCm2: null,
+      bboxVolumeCm3: Math.round(boxCm3 * 1000) / 1000,
+      custom: true
+    };
+    state.cadInput.metrics = currentMetrics;
+    state.cadInput.selectedSample = 'custom';
+    state.cadInput.inputMode = 'stl';
+    state.jobMeta.partName = name + ' (custom, ' + vol + ' cm³)';
+    root.JobShopState.markOwnJob(state);
+
+    updateVisibility();
+    renderBoundingBoxPart(currentMetrics.bboxMm);
+    renderMetricsTable();
+    recalculateAndRender();
+    document.getElementById('panel-cad-process').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function updateVisibility() {
@@ -350,6 +433,7 @@
     document.getElementById('panel-manual-left').style.display = isManual ? 'block' : 'none';
     document.getElementById('panel-cad-process').style.display = isManual ? 'none' : 'block';
     document.getElementById('panel-manual-process').style.display = isManual ? 'block' : 'none';
+    document.getElementById('panel-custom-part').style.display = isManual ? 'block' : 'none';
 
     document.getElementById('btn-proc-print').classList.toggle('active', !isCnc);
     document.getElementById('btn-proc-cnc').classList.toggle('active', isCnc);
@@ -556,16 +640,36 @@
     // Textbook Benchmark Preset button
     document.querySelectorAll('[data-preset]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        state = root.JobShopState.applyPreset(state, btn.getAttribute('data-preset'));
+        var key = btn.getAttribute('data-preset');
+        state = root.JobShopState.applyPreset(state, key);
         syncFormValuesFromState();
         updateVisibility();
-        recalculateAndRender();
+        if (key === 'my_job' && state.cadInput.inputMode === 'stl') {
+          restoreSavedPart(); // bring back the part (3D view + measurements) as well as the figures
+        } else {
+          recalculateAndRender();
+        }
+        root.JobShopNav.renderHeader('input');
       });
     });
 
-    // Bind live input changes
-    document.querySelectorAll('input').forEach(function (inp) {
-      inp.addEventListener('input', recalculateAndRender);
+    // Custom part by volume
+    document.getElementById('cp-apply').addEventListener('click', applyCustomPart);
+    document.getElementById('btn-goto-custom').addEventListener('click', function () {
+      state.cadInput.inputMode = 'manual';
+      updateVisibility();
+      recalculateAndRender();
+      document.getElementById('panel-custom-part').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      document.getElementById('cp-volume').focus();
+    });
+
+    // Live input changes: editing Step 1 makes this the user's own job.
+    // (Custom-part fields only take effect when "Estimate this part" is pressed.)
+    document.querySelectorAll('input:not([id^="cp-"])').forEach(function (inp) {
+      inp.addEventListener('input', function () {
+        root.JobShopState.markOwnJob(state);
+        recalculateAndRender();
+      });
     });
   }
 
@@ -579,7 +683,7 @@
     bindEvents();
 
     if (state.cadInput.inputMode === 'stl') {
-      loadSampleStl(state.cadInput.selectedSample || 'mechanical_bracket.stl');
+      restoreSavedPart();
     } else {
       recalculateAndRender();
     }

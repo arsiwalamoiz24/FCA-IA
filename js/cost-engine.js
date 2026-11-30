@@ -20,7 +20,19 @@
     var p = params || {};
     var quantity = Math.max(1, Number(p.quantity) || 1);
 
+    // Direct Materials: entered directly, or derived from raw-material stock (Module 3 cost sheet adjustments):
+    //   Materials consumed = Opening stock + Purchases − Closing stock + Freight inward
     var directMaterial = Math.max(0, Number(p.directMaterial) || 0);
+    var rmWorking = '';
+    if (p.useRmStock) {
+      var rmOpen = Math.max(0, Number(p.rmOpening) || 0);
+      var rmPurch = Math.max(0, Number(p.rmPurchases) || 0);
+      var rmClose = Math.max(0, Number(p.rmClosing) || 0);
+      var rmFreight = Math.max(0, Number(p.rmFreight) || 0);
+      directMaterial = round2(Math.max(0, rmOpen + rmPurch - rmClose + rmFreight));
+      rmWorking = 'Op. stock ₹' + rmOpen.toFixed(2) + ' + Purchases ₹' + rmPurch.toFixed(2) +
+        ' − Cl. stock ₹' + rmClose.toFixed(2) + ' + Freight inward ₹' + rmFreight.toFixed(2);
+    }
     var labourHours = Math.max(0, Number(p.labourHours) || 0);
     var labourRate = Math.max(0, Number(p.labourRate) || 0);
     var directLabour = round2(labourHours * labourRate);
@@ -70,7 +82,12 @@
     }
 
     var scrapCredit = Math.max(0, Number(p.scrapCredit) || 0);
-    var worksCost = round2(Math.max(0, primeCost + factoryOverheads - scrapCredit));
+    // Works Cost = Prime Cost + Factory OH + Opening WIP − Closing WIP − Sale of scrap
+    var openingWip = Math.max(0, Number(p.openingWip) || 0);
+    var closingWip = Math.max(0, Number(p.closingWip) || 0);
+    var worksCost = round2(Math.max(0, primeCost + factoryOverheads + openingWip - closingWip - scrapCredit));
+    // Conversion Cost = Direct Labour + Factory Overheads (cost of converting raw inputs into finished goods)
+    var conversionCost = round2(directLabour + factoryOverheads);
 
     // Office & Administration Overheads
     var adminMode = p.adminOhMode || 'pct_works'; // 'pct_works' | 'fixed'
@@ -88,6 +105,10 @@
     }
 
     var costOfProduction = round2(worksCost + adminOverheads);
+    // Cost of Goods Sold = Cost of Production + Opening finished goods − Closing finished goods
+    var openingFg = Math.max(0, Number(p.openingFg) || 0);
+    var closingFg = Math.max(0, Number(p.closingFg) || 0);
+    var costOfGoodsSold = round2(Math.max(0, costOfProduction + openingFg - closingFg));
 
     // Selling & Distribution Overheads
     var sellingMode = p.sellingOhMode || 'pct_cop'; // 'pct_cop' | 'pct_works' | 'fixed'
@@ -107,15 +128,18 @@
       sellingWorking = 'Fixed selling & distribution charge';
     }
 
-    var costOfSales = round2(costOfProduction + sellingOverheads);
+    var costOfSales = round2(costOfGoodsSold + sellingOverheads);
 
-    // Profit Calculation: Markup on Cost vs Margin on Selling Price
-    var profitMode = p.profitMode === 'margin_sales' ? 'margin_sales' : 'markup_cost';
+    // Profit Calculation: Markup on Cost, Margin on Selling Price, or a fixed amount
+    var profitMode = p.profitMode === 'margin_sales' ? 'margin_sales' : (p.profitMode === 'fixed' ? 'fixed' : 'markup_cost');
     var profitPct = Math.max(0, Number(p.profitPct) || 0);
     var profitAmount = 0;
     var profitWorking = '';
 
-    if (profitMode === 'margin_sales') {
+    if (profitMode === 'fixed') {
+      profitAmount = round2(Math.max(0, Number(p.profitFixed) || 0));
+      profitWorking = 'Fixed profit amount';
+    } else if (profitMode === 'margin_sales') {
       var cappedPct = Math.min(99.9, profitPct);
       profitAmount = round2(costOfSales * (cappedPct / (100 - cappedPct)));
       profitWorking = cappedPct + '% Margin on Sales ⇒ Cost × (' + cappedPct + ' / ' + round2(100 - cappedPct) + ')';
@@ -138,6 +162,14 @@
     return {
       quantity: quantity,
       directMaterial: round2(directMaterial),
+      rmWorking: rmWorking,
+      conversionCost: conversionCost,
+      openingWip: round2(openingWip),
+      closingWip: round2(closingWip),
+      openingFg: round2(openingFg),
+      closingFg: round2(closingFg),
+      costOfGoodsSold: costOfGoodsSold,
+      hasStockAdjustments: openingWip > 0 || closingWip > 0 || openingFg > 0 || closingFg > 0,
       labourHours: round2(labourHours),
       labourRate: round2(labourRate),
       directLabour: directLabour,
@@ -172,6 +204,12 @@
         worksCost: pu(worksCost),
         adminOverheads: pu(adminOverheads),
         costOfProduction: pu(costOfProduction),
+        conversionCost: pu(conversionCost),
+        openingWip: pu(openingWip),
+        closingWip: pu(closingWip),
+        openingFg: pu(openingFg),
+        closingFg: pu(closingFg),
+        costOfGoodsSold: pu(costOfGoodsSold),
         sellingOverheads: pu(sellingOverheads),
         costOfSales: pu(costOfSales),
         profitAmount: pu(profitAmount),
