@@ -112,7 +112,11 @@
       var rows = [];
       state.ledger.entries.forEach(function (entry) {
         entry.lines.forEach(function (line, idx) {
-          var indent = line.side === 'Cr' ? '&nbsp;&nbsp;&nbsp;&nbsp;To ' + esc(line.account) + ' A/c' : esc(line.account) + ' A/c &nbsp;&nbsp;Dr.';
+          // Textbook format: debtor lines name the customer's personal account, with the control account in brackets.
+          var accLabel = line.account === 'Sundry Debtors' && line.party
+            ? esc(line.party) + ' A/c (Sundry Debtors)'
+            : esc(line.account) + ' A/c';
+          var indent = line.side === 'Cr' ? '&nbsp;&nbsp;&nbsp;&nbsp;To ' + accLabel : accLabel + ' &nbsp;&nbsp;Dr.';
           rows.push(
             '<tr>' +
               '<td>' + (idx === 0 ? esc(entry.date) : '') + '</td>' +
@@ -132,7 +136,9 @@
 
     // 3. T-Accounts Grid
     var activeAccounts = ['Sundry Debtors', 'Sales Revenue', 'Bank / Cash'];
-    if (tAccounts['Output GST'].rawCreditTotal > 0) activeAccounts.push('Output GST');
+    ['Output GST', 'Job WIP', 'Cost of Sales', 'Stores Control', 'Wages Control', 'Overhead Control'].forEach(function (n) {
+      if (tAccounts[n] && (tAccounts[n].rawDebitTotal > 0 || tAccounts[n].rawCreditTotal > 0)) activeAccounts.push(n);
+    });
 
     var tGrid = document.getElementById('t-accounts-container');
     tGrid.innerHTML = activeAccounts.map(function (name) {
@@ -181,7 +187,24 @@
         '</div>';
     }).join('');
 
-    // 4. Trial Balance Table
+    // 4. Profit Reconciliation: books vs cost sheet
+    var recon = root.JobShopLedger.computeProfitReconciliation(state.ledger);
+    var cs = root.JobShopCosting.calculateJobCostSheet(state.costInputs);
+    var reconBody = document.getElementById('profit-recon-tbody');
+    if (reconBody) {
+      if (recon.sales === 0 && !recon.costPosted) {
+        reconBody.innerHTML = '<tr><td colspan="3" class="muted-note">Accept the quotation to compare ledger profit with the cost sheet.</td></tr>';
+      } else {
+        var match = Math.abs(recon.profit - cs.profitAmount) < 0.01;
+        reconBody.innerHTML = '' +
+          '<tr><td>Sales Revenue</td><td class="num">' + fmt(recon.sales) + '</td><td class="num">' + fmt(cs.quotationPrice) + '</td></tr>' +
+          '<tr><td>Less: Cost of Sales</td><td class="num">(' + fmt(recon.costOfSales) + ')</td><td class="num">(' + fmt(cs.costOfSales) + ')</td></tr>' +
+          '<tr class="total-row"><td>PROFIT ' + (match ? '&mdash; Reconciled &#10003;' : '&mdash; Mismatch (cost inputs changed after posting, or multiple jobs posted)') + '</td>' +
+          '<td class="num">' + fmt(recon.profit) + '</td><td class="num">' + fmt(cs.profitAmount) + '</td></tr>';
+      }
+    }
+
+    // 5. Trial Balance Table
     var tbBody = document.getElementById('trial-balance-tbody');
     if (tb.rows.length === 0) {
       tbBody.innerHTML = '<tr><td colspan="4" class="muted-note">Trial Balance awaits first journal posting.</td></tr>';
@@ -243,7 +266,12 @@
           jobId: state.jobMeta.jobId,
           customerName: state.jobMeta.customerName,
           taxableAmount: q.taxable,
-          gstRatePct: q.gstRate
+          gstRatePct: q.gstRate,
+          costBreakdown: {
+            directMaterial: q.costSummary.directMaterial,
+            directLabour: q.costSummary.directLabour,
+            totalCost: q.costSummary.costOfSales
+          }
         });
         if (state.jobMeta.acceptedQuoteIds.indexOf(state.jobMeta.quoteId) === -1) {
           state.jobMeta.acceptedQuoteIds.push(state.jobMeta.quoteId);

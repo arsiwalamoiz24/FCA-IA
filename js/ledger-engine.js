@@ -16,7 +16,12 @@
     'Sundry Debtors': 'Asset',
     'Bank / Cash': 'Asset',
     'Sales Revenue': 'Revenue',
-    'Output GST': 'Liability'
+    'Output GST': 'Liability',
+    'Job WIP': 'Asset',
+    'Cost of Sales': 'Expense',
+    'Stores Control': 'Asset',
+    'Wages Control': 'Expense',
+    'Overhead Control': 'Expense'
   };
 
   function round2(n) {
@@ -59,6 +64,13 @@
     var customer = (p.customerName || 'Customer').trim();
     var quoteId = p.quoteId || 'QTN-001';
     var jobId = p.jobId || 'JOB-001';
+
+    var alreadyPosted = next.entries.some(function (e) {
+      return e.type === 'CREDIT_SALE' && e.quoteId === quoteId;
+    });
+    if (alreadyPosted) {
+      throw new Error('Quote ' + quoteId + ' has already been accepted and posted. Double posting rejected.');
+    }
     var dateStr = p.date || new Date().toISOString().slice(0, 10);
 
     var lines = [
@@ -86,7 +98,69 @@
 
     next.nextEntrySeq += 1;
     next.entries.push(entry);
+
+    // Optional cost-side postings so the job's profit reaches the books (integrated accounts):
+    //   (a) Job WIP A/c Dr  To Stores Control / Wages Control / Overhead Control  (costs absorbed by the job)
+    //   (b) Cost of Sales A/c Dr  To Job WIP A/c                                 (completed job sold)
+    if (p.costBreakdown) {
+      var cb = p.costBreakdown;
+      var dm = round2(Math.max(0, Number(cb.directMaterial) || 0));
+      var dl = round2(Math.max(0, Number(cb.directLabour) || 0));
+      var total = round2(Math.max(0, Number(cb.totalCost) || 0));
+      var oh = round2(total - dm - dl);
+      if (total > 0 && oh >= 0) {
+        var wipLines = [{ account: 'Job WIP', side: 'Dr', amount: total, party: jobId, opposite: 'To Sundries (costs absorbed)' }];
+        if (dm > 0) wipLines.push({ account: 'Stores Control', side: 'Cr', amount: dm, party: jobId, opposite: 'By Job WIP (' + jobId + ')' });
+        if (dl > 0) wipLines.push({ account: 'Wages Control', side: 'Cr', amount: dl, party: jobId, opposite: 'By Job WIP (' + jobId + ')' });
+        if (oh > 0) wipLines.push({ account: 'Overhead Control', side: 'Cr', amount: oh, party: jobId, opposite: 'By Job WIP (' + jobId + ')' });
+        var wipEntry = {
+          id: 'JE-' + String(next.nextEntrySeq).padStart(4, '0'),
+          date: dateStr, type: 'JOB_COST_ABSORBED', quoteId: quoteId, jobId: jobId, customerName: customer,
+          lines: wipLines,
+          narration: 'Being material, wages and overheads absorbed into ' + jobId + ' per Job Cost Sheet.'
+        };
+        if (!validateEntryBalanced(wipEntry)) throw new Error('Job cost entry rejected: Debits do not equal Credits.');
+        next.nextEntrySeq += 1;
+        next.entries.push(wipEntry);
+
+        next.entries.push({
+          id: 'JE-' + String(next.nextEntrySeq).padStart(4, '0'),
+          date: dateStr, type: 'COST_OF_SALES', quoteId: quoteId, jobId: jobId, customerName: customer,
+          lines: [
+            { account: 'Cost of Sales', side: 'Dr', amount: total, party: jobId, opposite: 'To Job WIP (' + jobId + ')' },
+            { account: 'Job WIP', side: 'Cr', amount: total, party: jobId, opposite: 'By Cost of Sales' }
+          ],
+          narration: 'Being cost of completed ' + jobId + ' transferred to Cost of Sales.'
+        });
+        next.nextEntrySeq += 1;
+      }
+    }
     return next;
+  }
+
+  function outstandingDebtors(ledger) {
+    var dr = 0, cr = 0;
+    (ledger && ledger.entries ? ledger.entries : []).forEach(function (e) {
+      e.lines.forEach(function (l) {
+        if (l.account !== 'Sundry Debtors') return;
+        if (l.side === 'Dr') dr += Number(l.amount) || 0; else cr += Number(l.amount) || 0;
+      });
+    });
+    return round2(dr - cr);
+  }
+
+  /** Sales − Cost of Sales from the books; should equal the cost sheet's profit. */
+  function computeProfitReconciliation(ledger) {
+    var t = computeTAccounts(ledger);
+    var s = t['Sales Revenue'], c = t['Cost of Sales'];
+    var sales = s.closingSide === 'Cr' ? s.closingBalance : -s.closingBalance;
+    var cos = c.closingSide === 'Dr' ? c.closingBalance : -c.closingBalance;
+    return {
+      sales: round2(sales),
+      costOfSales: round2(cos),
+      profit: round2(sales - cos),
+      costPosted: cos !== 0
+    };
   }
 
   function postPaymentReceipt(ledger, payload) {
@@ -95,6 +169,13 @@
     var amount = round2(Math.max(0, Number(p.amount) || 0));
     if (amount <= 0) {
       throw new Error('Payment receipt amount must be greater than zero.');
+    }
+    var open = outstandingDebtors(next);
+    if (open <= 0) {
+      throw new Error('No outstanding debtor balance: a receipt cannot be recorded before a quote is accepted.');
+    }
+    if (amount > open + 0.005) {
+      throw new Error('Receipt (' + amount.toFixed(2) + ') exceeds outstanding debtor balance (' + open.toFixed(2) + ').');
     }
 
     var customer = (p.customerName || 'Customer').trim();
@@ -196,7 +277,7 @@
 
     Object.keys(tAccounts).forEach(function (name) {
       var acc = tAccounts[name];
-      if (acc.rawDebitTotal === 0 && acc.rawCreditTotal === 0) return;
+      if (acc.closingBalance === 0) return; // nil-balance accounts (e.g. fully transferred Job WIP) are not listed
 
       var drBal = acc.closingSide === 'Dr' ? acc.closingBalance : 0;
       var crBal = acc.closingSide === 'Cr' ? acc.closingBalance : 0;
@@ -224,6 +305,8 @@
     postCreditSale: postCreditSale,
     postPaymentReceipt: postPaymentReceipt,
     computeTAccounts: computeTAccounts,
-    computeTrialBalance: computeTrialBalance
+    computeTrialBalance: computeTrialBalance,
+    computeProfitReconciliation: computeProfitReconciliation,
+    outstandingDebtors: outstandingDebtors
   };
 }));

@@ -194,4 +194,136 @@ test('8. Ledger Engine posts balanced credit sale & payment receipt preserving T
   assert.equal(tb.isBalanced, true);
 });
 
+// ---------------------------------------------------------------------------
+// Integration: profit must reach the books
+// ---------------------------------------------------------------------------
+const APEX_INPUTS = {
+  quantity: 1000, directMaterial: 5000, labourHours: 200, labourRate: 15, directExpenses: 1000,
+  factoryOhMode: 'pct_dl', factoryOhPct: 50, adminOhMode: 'pct_works', adminOhPct: 10,
+  sellingOhMode: 'fixed', sellingOhFixed: 0, profitMode: 'markup_cost', profitPct: 20
+};
+function acceptApex(ledger, gstRatePct = 0, quoteId = 'QTN-APX-1000') {
+  const cs = Costing.calculateJobCostSheet(APEX_INPUTS);
+  return Ledger.postCreditSale(ledger, {
+    date: '2026-11-26', quoteId, jobId: 'JOB-APX-1000', customerName: 'Corporate Event Client',
+    taxableAmount: cs.quotationPrice, gstRatePct,
+    costBreakdown: { directMaterial: cs.directMaterial, directLabour: cs.directLabour, totalCost: cs.costOfSales }
+  });
+}
+
+test('9. Profit reconciliation: ledger Sales − Cost of Sales = cost sheet profit (₹13,860 − ₹11,550 = ₹2,310)', () => {
+  const cs = Costing.calculateJobCostSheet(APEX_INPUTS);
+  const ledger = acceptApex(Ledger.createEmptyLedger());
+  const recon = Ledger.computeProfitReconciliation(ledger);
+  assert.equal(recon.sales, 13860);
+  assert.equal(recon.costOfSales, 11550);
+  assert.equal(recon.profit, 2310);
+  assert.equal(recon.profit, cs.profitAmount);
+  const t = Ledger.computeTAccounts(ledger);
+  assert.equal(t['Job WIP'].closingBalance, 0, 'Job WIP should be fully transferred to Cost of Sales');
+  assert.equal(Ledger.computeTrialBalance(t).isBalanced, true);
+});
+
+test('10. GST @18%: Dr Debtors ₹16,354.80 / Cr Sales ₹13,860 / Cr Output GST ₹2,494.80', () => {
+  const t = Ledger.computeTAccounts(acceptApex(Ledger.createEmptyLedger(), 18));
+  assert.equal(t['Sundry Debtors'].closingBalance, 16354.8);
+  assert.equal(t['Sales Revenue'].closingBalance, 13860);
+  assert.equal(t['Output GST'].closingBalance, 2494.8);
+});
+
+// ---------------------------------------------------------------------------
+// Ledger edge cases
+// ---------------------------------------------------------------------------
+test('11. Accepting the same quote twice is rejected (no double posting)', () => {
+  const ledger = acceptApex(Ledger.createEmptyLedger());
+  assert.throws(() => acceptApex(ledger), /already been accepted/);
+});
+
+test('12. Receipt larger than the debtor balance is rejected', () => {
+  const ledger = acceptApex(Ledger.createEmptyLedger());
+  assert.throws(() => Ledger.postPaymentReceipt(ledger, { customerName: 'X', amount: 20000 }), /exceeds outstanding/);
+});
+
+test('13. Receipt before any quote is accepted is rejected', () => {
+  assert.throws(() => Ledger.postPaymentReceipt(Ledger.createEmptyLedger(), { customerName: 'X', amount: 100 }), /before a quote is accepted/);
+});
+
+// ---------------------------------------------------------------------------
+// Costing edge cases
+// ---------------------------------------------------------------------------
+test('14. Machine Hour Rate absorption: 98.6 hrs × ₹120 = ₹11,832 factory overhead', () => {
+  const res = Costing.calculateJobCostSheet({
+    quantity: 50, directMaterial: 3440, labourHours: 6, labourRate: 250, directExpenses: 450,
+    factoryOhMode: 'mhr', machineHours: 98.6, machineHourRate: 120,
+    adminOhMode: 'pct_works', adminOhPct: 10, sellingOhMode: 'pct_cop', sellingOhPct: 5,
+    profitMode: 'markup_cost', profitPct: 20
+  });
+  assert.equal(res.primeCost, 5390);          // 3,440 + 1,500 + 450
+  assert.equal(res.factoryOverheads, 11832);  // 98.6 × 120
+  assert.equal(res.worksCost, 17222);
+  assert.equal(res.adminOverheads, 1722.2);
+  assert.equal(res.costOfProduction, 18944.2);
+});
+
+test('15. Under- and over-absorption of factory overheads', () => {
+  const under = Costing.calculateJobCostSheet({ ...APEX_INPUTS, actualFactoryOverhead: 1800 });
+  assert.equal(under.absorption.absorbed, 1500);
+  assert.equal(under.absorption.status, 'UNDER-ABSORBED');
+  assert.equal(under.absorption.difference, 300);
+  assert.equal(under.quotationPrice, 13860, 'Under-absorption must not change the job cost');
+  const over = Costing.calculateJobCostSheet({ ...APEX_INPUTS, actualFactoryOverhead: 1200 });
+  assert.equal(over.absorption.status, 'OVER-ABSORBED');
+  assert.equal(over.absorption.difference, 300);
+  assert.equal(Costing.calculateJobCostSheet(APEX_INPUTS).absorption, null);
+});
+
+test('16. Margin ≥ 100% is capped (no infinite / negative price)', () => {
+  const res = Costing.calculateJobCostSheet({ ...APEX_INPUTS, profitMode: 'margin_sales', profitPct: 150 });
+  assert.ok(Number.isFinite(res.quotationPrice));
+  assert.ok(res.quotationPrice > res.costOfSales);
+  assert.ok(res.effectiveMarginOnSales < 100);
+});
+
+test('17. Negative inputs are clamped to zero', () => {
+  const res = Costing.calculateJobCostSheet({ quantity: -5, directMaterial: -100, labourHours: -2, labourRate: 10, profitPct: -20 });
+  assert.equal(res.quantity, 1);
+  assert.equal(res.directMaterial, 0);
+  assert.equal(res.directLabour, 0);
+  assert.equal(res.profitAmount, 0);
+});
+
+test('18. EBQ with H = 0 (or D, S ≤ 0) returns invalid instead of dividing by zero', () => {
+  assert.equal(Batch.calculateEBQ(10000, 400, 0).valid, false);
+  assert.equal(Batch.calculateEBQ(-1, 400, 2).valid, false);
+  assert.equal(Batch.calculateEBQ(10000, 0, 2).valid, false);
+});
+
+// ---------------------------------------------------------------------------
+// Geometry edge cases
+// ---------------------------------------------------------------------------
+test('19. Empty file and non-STL file are rejected with a clear error', () => {
+  assert.throws(() => Geometry.parseStlBufferToMetrics(new ArrayBuffer(0), null), /empty/);
+  const junk = Buffer.from('This is not an STL file. '.repeat(10));
+  assert.throws(() => Geometry.parseStlBufferToMetrics(junk.buffer.slice(junk.byteOffset, junk.byteOffset + junk.byteLength), null), /Unable to parse/);
+});
+
+test('20. Open mesh (cube with one facet removed) is flagged as not watertight', () => {
+  const buf = Buffer.from(fs.readFileSync(path.join(baseDir, 'sample_models/calibration_cube.stl')));
+  const open = Buffer.from(buf.subarray(0, 84 + 11 * 50));
+  open.writeUInt32LE(11, 80);
+  const m = Geometry.parseStlBufferToMetrics(open.buffer.slice(open.byteOffset, open.byteOffset + open.byteLength), null);
+  assert.equal(m.isClosed, false);
+  assert.equal(m.openEdgeCount, 3);
+  assert.ok(m.warnings.some(w => /not watertight/.test(w)));
+});
+
+test('21. Closed sample meshes pass the watertight check; STL units are assumed to be mm', () => {
+  const buf = fs.readFileSync(path.join(baseDir, 'sample_models/calibration_cube.stl'));
+  const m = Geometry.parseStlBufferToMetrics(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), null);
+  assert.equal(m.isClosed, true);
+  assert.equal(m.unitsAssumed, 'mm');
+  // Hand check: 20 mm cube = 2 cm × 2 cm × 2 cm = 8 cm³
+  assert.equal(m.volumeCm3, 2 * 2 * 2);
+});
+
 console.log(`\nAll ${passed} automated verification tests passed.`);
