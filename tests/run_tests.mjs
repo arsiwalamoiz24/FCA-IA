@@ -326,4 +326,24 @@ test('21. Closed sample meshes pass the watertight check; STL units are assumed 
   assert.equal(m.volumeCm3, 2 * 2 * 2);
 });
 
+test('22. Default workspace values match what the estimator computes for the default L-bracket job', () => {
+  require(path.join(baseDir, 'js/state.js'));
+  const defaults = globalThis.JobShopState.load(); // no localStorage in Node -> factory defaults
+  const cad = defaults.cadInput;
+  const buf = fs.readFileSync(path.join(baseDir, 'sample_models/mechanical_bracket.stl'));
+  const metrics = Geometry.parseStlBufferToMetrics(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), null);
+  assert.equal(cad.metrics.volumeCm3, metrics.volumeCm3);
+  assert.equal(cad.metrics.surfaceAreaCm2, metrics.surfaceAreaCm2);
+  assert.equal(cad.metrics.bboxVolumeCm3, metrics.bboxVolumeCm3);
+  const est = Geometry.estimateProcessParameters(metrics, {
+    mode: 'printing', quantity: cad.quantity, density: cad.density, ratePerKg: cad.ratePerKg,
+    infillPct: cad.infillPct, supportWastePct: cad.supportWastePct,
+    depositionRateCm3Hr: cad.depositionRateCm3Hr, setupHours: cad.setupHours
+  });
+  assert.equal(defaults.costInputs.directMaterial, est.totalMaterialCost);   // ₹3,411.41
+  assert.equal(defaults.costInputs.machineHours, est.totalMachineHours);     // 99.75 hrs
+  assert.equal(defaults.costInputs.quantity, est.quantity);
+  assert.equal(Costing.calculateJobCostSheet(defaults.costInputs).quotationPrice, 24021.34);
+});
+
 console.log(`\nAll ${passed} automated verification tests passed.`);

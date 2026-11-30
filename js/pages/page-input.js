@@ -16,7 +16,7 @@
     facetCount: 24,
     bboxMm: { x: 60, y: 45, z: 45 },
     volumeCm3: 48.12,
-    surfaceAreaCm2: 120.54,
+    surfaceAreaCm2: 119.82,
     bboxVolumeCm3: 121.5
   };
 
