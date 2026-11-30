@@ -47,6 +47,7 @@
               <button type="button" class="btn btn-sm" data-sample-stl="mechanical_bracket.stl">L-Bracket (48.12 cm&sup3;)</button>
               <button type="button" class="btn btn-sm" data-sample-stl="cnc_flange_housing.stl">CNC Flange (28.57 cm&sup3;)</button>
               <button type="button" class="btn btn-sm" data-sample-stl="calibration_cube.stl">20mm Cube (8.00 cm&sup3;)</button>
+              <button type="button" class="btn btn-sm btn-accent-soft" id="btn-goto-custom">Custom volume&hellip;</button>
             </div>
 
             <div id="stl-error" class="callout callout-rust" style="display:none;"></div>
@@ -76,14 +77,16 @@
           </div>
           <div class="card-body">
             <div class="callout">
-              Use Manual Input Mode when verifying against plain numerical cost accounting problems (such as <strong>R. L. Gupta</strong>, <strong>M. N. Arora</strong>, or classroom exercises) where Direct Material, Direct Labour, and Machine Hours are already specified.
+              Use Manual Input Mode for plain numerical problems (such as the <strong>FCA module slides and tutorials</strong>) where Direct Material, Direct Labour and Machine Hours are already given. To cost a part without an STL file, enter its volume below.
             </div>
             <div class="field">
               <label>Quick Classroom &amp; Textbook Presets</label>
               <div class="toolbar-actions" style="margin-top: 4px;">
                 <button type="button" class="btn" data-preset="apex_printers">Apex Printers (1,000 Brochures &rarr; ₹13,860)</button>
-                <button type="button" class="btn" data-preset="vibrant_threads">Vibrant Threads (20% Sales Margin &rarr; ₹2 Cr)</button>
+                <button type="button" class="btn btn-accent-soft" data-preset="my_job" id="btn-my-job-1">My Job (restore my values)</button>
+                <button type="button" class="btn" data-preset="blank_sheet">Blank Sheet</button>
               </div>
+              <span class="field-hint">Loading Apex keeps your own job aside &mdash; &ldquo;My Job&rdquo; brings it back. &ldquo;Blank Sheet&rdquo; clears every figure so a problem can be typed in by hand.</span>
             </div>
             <div class="kpi-grid-3" style="margin-top: 16px;">
               <div class="kpi-tile">
@@ -98,6 +101,37 @@
                 <div class="kpi-label">Est. Quote</div>
                 <div class="kpi-value" id="man-preview-quote">₹0.00</div>
               </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- CUSTOM PART BY VOLUME (no STL file needed) -->
+        <div id="panel-custom-part" class="card" style="display:none;">
+          <div class="card-header">
+            <h3>Custom Part &mdash; Enter Your Own Volume</h3>
+            <span class="badge badge-teal">No STL needed</span>
+          </div>
+          <div class="card-body">
+            <p class="muted-note" style="margin-top:0;">Type the part's volume and its overall size, then run it through the same 3D-printing / CNC estimator used for STL files. The size is used for the CNC billet.</p>
+            <div class="form-grid">
+              <div class="field">
+                <label for="cp-name">Part name</label>
+                <input type="text" id="cp-name" placeholder="e.g. Sensor bracket">
+              </div>
+              <div class="field">
+                <label for="cp-volume">Solid volume (cm&sup3;)</label>
+                <input type="number" id="cp-volume" min="0.01" step="0.1">
+              </div>
+            </div>
+            <div class="form-grid-3">
+              <div class="field"><label for="cp-x">Length X (mm)</label><input type="number" id="cp-x" min="0" step="1"></div>
+              <div class="field"><label for="cp-y">Width Y (mm)</label><input type="number" id="cp-y" min="0" step="1"></div>
+              <div class="field"><label for="cp-z">Height Z (mm)</label><input type="number" id="cp-z" min="0" step="1"></div>
+            </div>
+            <div id="cp-error" class="callout callout-rust" style="display:none;"></div>
+            <div class="section-actions">
+              <span class="muted-note" id="cp-hint">Volume must fit inside the box (X &times; Y &times; Z).</span>
+              <button type="button" class="btn btn-primary" id="cp-apply">Estimate this part &rarr;</button>
             </div>
           </div>
         </div>

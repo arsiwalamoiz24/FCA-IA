@@ -19,8 +19,9 @@
         <p>Accumulates Prime Cost, Works Cost, Cost of Production, Cost of Sales, and Markup / Margin pricing with line-by-line workings.</p>
       </div>
       <div class="toolbar-actions">
-        <button type="button" class="btn" data-preset="apex_printers">Apex Printers Benchmark</button>
-        <button type="button" class="btn" data-preset="vibrant_threads">Vibrant Threads (20% Sales Margin)</button>
+        <button type="button" class="btn" data-preset="apex_printers" title="Loads the Module 4 textbook problem. Your own job is kept aside.">Apex Printers Benchmark</button>
+        <button type="button" class="btn btn-accent-soft" data-preset="my_job" id="btn-my-job" title="Brings back the job you set up in Step 1">My Job (from Step 1)</button>
+        <button type="button" class="btn" data-preset="blank_sheet" title="Empty cost sheet: type any textbook problem in by hand">Blank Sheet</button>
         <button type="button" class="btn btn-primary" id="btn-print-costing">Print / Save PDF</button>
       </div>
     </div>
@@ -227,20 +228,42 @@
 
             <div class="field">
               <label>Profit Basis</label>
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
                 <div class="segmented">
                   <button type="button" id="btn-profit-markup" class="active">Markup on Cost (%)</button>
                   <button type="button" id="btn-profit-margin">Margin on Sales (%)</button>
+                  <button type="button" id="btn-profit-fixed">Fixed (₹)</button>
                 </div>
-                <input type="number" id="cs-profit-pct" step="1" min="0" max="99" style="width: 110px;">
+                <input type="number" id="cs-profit-pct" step="1" min="0" max="99" style="width: 120px;">
+                <input type="number" id="cs-profit-fixed" step="100" min="0" style="width: 140px; display:none;">
               </div>
-              <span class="field-hint">Markup adds r% to Cost. Margin solves Price = Cost &divide; (1 &minus; r%).</span>
+              <span class="field-hint">Markup adds r% to Cost. Margin: Profit = Cost &times; r &divide; (100 &minus; r). Fixed: a given profit amount.</span>
             </div>
+
+            <details class="adv-block" id="adj-details">
+              <summary>Cost sheet adjustments &mdash; stock, WIP &amp; finished goods <span class="muted-note">(optional, Module 3)</span></summary>
+              <div class="adv-body">
+                <label class="check-row"><input type="checkbox" id="cs-use-rm"> Work out Direct Materials from raw-material stock</label>
+                <div class="form-grid" id="rm-fields">
+                  <div class="field"><label for="cs-rm-open">Opening stock of raw materials (₹)</label><input type="number" id="cs-rm-open" min="0" step="100"></div>
+                  <div class="field"><label for="cs-rm-purch">Add: Purchases (₹)</label><input type="number" id="cs-rm-purch" min="0" step="100"></div>
+                  <div class="field"><label for="cs-rm-close">Less: Closing stock (₹)</label><input type="number" id="cs-rm-close" min="0" step="100"></div>
+                  <div class="field"><label for="cs-rm-freight">Add: Freight inward (₹)</label><input type="number" id="cs-rm-freight" min="0" step="100"></div>
+                </div>
+                <div class="form-grid">
+                  <div class="field"><label for="cs-op-wip">Add: Opening WIP (₹)</label><input type="number" id="cs-op-wip" min="0" step="100"></div>
+                  <div class="field"><label for="cs-cl-wip">Less: Closing WIP (₹)</label><input type="number" id="cs-cl-wip" min="0" step="100"></div>
+                  <div class="field"><label for="cs-op-fg">Add: Opening finished goods (₹)</label><input type="number" id="cs-op-fg" min="0" step="100"></div>
+                  <div class="field"><label for="cs-cl-fg">Less: Closing finished goods (₹)</label><input type="number" id="cs-cl-fg" min="0" step="100"></div>
+                </div>
+                <span class="field-hint">Works Cost = Prime + Factory OH + Op. WIP &minus; Cl. WIP &minus; Scrap. COGS = Cost of Production + Op. FG &minus; Cl. FG.</span>
+              </div>
+            </details>
 
             <div class="section-actions">
               <a href="index.html" class="btn">&larr; Edit CAD / Inputs</a>
               <div style="display:flex; gap:8px;">
-                <a href="batch.html" class="btn">EBQ &amp; Make/Buy &rarr;</a>
+                <a href="batch.html" class="btn">Batch, Loss &amp; Decisions &rarr;</a>
                 <a href="ledger.html" class="btn btn-primary">Quotation &amp; Ledger &rarr;</a>
               </div>
             </div>

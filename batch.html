@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Step 3: EBQ &amp; Make-or-Buy — JobShop Quote Engine</title>
+  <title>Step 3: Batch, Loss &amp; Decisions — JobShop Quote Engine</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%231E3A5F'><rect width='24' height='24' rx='4'/><text x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' fill='%23FAF9F6' font-family='monospace' font-size='12' font-weight='bold'>JS</text></svg>">
   <link rel="stylesheet" href="assets/css/styles.css">
 </head>
@@ -15,8 +15,8 @@
 
     <div class="page-intro">
       <div>
-        <h2>Step 3 &mdash; Batch Costing (EBQ) &amp; Make-or-Buy Decision</h2>
-        <p>Optimize repeat batch production quantities to minimize setup vs. holding costs, and evaluate in-house production against vendor outsourcing.</p>
+        <h2>Step 3 &mdash; Batch Costing, Process Loss &amp; Decisions</h2>
+        <p>Economic Batch Quantity, make-or-buy with relevant costs, normal &amp; abnormal loss, and break-even analysis.</p>
       </div>
       <div class="toolbar-actions">
         <button type="button" class="btn" id="btn-load-ebq-bench">Load EBQ Benchmark (10k / ₹400 / ₹2)</button>
@@ -174,6 +174,92 @@
               </table>
             </div>
             <p id="mob-sunk-note" class="muted-note" style="margin-top: 8px;"></p>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- PART C: PROCESS COSTING — NORMAL & ABNORMAL LOSS -->
+    <div class="card" id="loss-card">
+      <div class="card-header">
+        <h3>Normal &amp; Abnormal Loss &mdash; Process Costing</h3>
+        <span class="badge badge-rust">Module 4 &bull; Process Loss</span>
+      </div>
+      <div class="card-body">
+        <p class="muted-note" style="margin-top:0;">
+          <strong>Normal loss</strong> is unavoidable (evaporation, shrinkage, failed first layers): its cost is absorbed by the good units.
+          <strong>Abnormal loss</strong> is avoidable (breakdowns, operator error): it is valued at the same cost per unit and written off to Costing P&amp;L.
+          Producing more than expected gives an <strong>abnormal gain</strong>.
+        </p>
+        <div class="toolbar-actions" style="margin-bottom: 16px;">
+          <button type="button" class="btn btn-sm" data-loss-preset="loss_apex_chemicals">Apex Chemicals (slide)</button>
+          <button type="button" class="btn btn-sm" data-loss-preset="loss_tutorial_9">Tutorial 9</button>
+          <button type="button" class="btn btn-sm" data-loss-preset="loss_hydroglow">HydroGlow (slide)</button>
+          <button type="button" class="btn btn-sm btn-accent-soft" id="loss-use-job">Use this job (failed prints)</button>
+        </div>
+        <div class="grid-2-wide-left">
+          <div>
+            <div class="form-grid">
+              <div class="field"><label for="loss-input">Input units introduced</label><input type="number" id="loss-input" min="0" step="1"></div>
+              <div class="field"><label for="loss-actual">Actual good output (units)</label><input type="number" id="loss-actual" min="0" step="1"></div>
+              <div class="field"><label for="loss-mat">Direct materials (₹)</label><input type="number" id="loss-mat" min="0" step="100"></div>
+              <div class="field"><label for="loss-lab">Direct labour (₹)</label><input type="number" id="loss-lab" min="0" step="100"></div>
+              <div class="field"><label for="loss-oh">Overheads (₹)</label><input type="number" id="loss-oh" min="0" step="100"></div>
+              <div class="field"><label for="loss-nl-pct">Normal loss (% of input)</label><input type="number" id="loss-nl-pct" min="0" max="99" step="0.5"></div>
+              <div class="field"><label for="loss-scrap">Scrap value of lost units (₹ / unit)</label><input type="number" id="loss-scrap" min="0" step="0.5"></div>
+            </div>
+            <div class="kpi-grid kpi-grid-2" style="margin-top: 6px;">
+              <div class="kpi-tile tone-teal"><div class="kpi-label">Cost per good unit</div><div class="kpi-value" id="loss-kpi-rate">₹0.00</div><div class="kpi-sub">Net cost &divide; expected output</div></div>
+              <div class="kpi-tile tone-rust"><div class="kpi-label" id="loss-kpi-ab-label">Abnormal loss</div><div class="kpi-value" id="loss-kpi-ab">₹0.00</div><div class="kpi-sub" id="loss-kpi-ab-sub">to Costing P&amp;L</div></div>
+            </div>
+          </div>
+          <div>
+            <div id="loss-working" class="working-box"></div>
+          </div>
+        </div>
+        <h4 class="sub-heading">Process Account</h4>
+        <div class="table-wrap">
+          <table class="sheet">
+            <thead><tr><th>Particulars (Dr)</th><th class="num">Units</th><th class="num">Amount (₹)</th><th class="t-split">Particulars (Cr)</th><th class="num">Units</th><th class="num">Amount (₹)</th></tr></thead>
+            <tbody id="loss-process-ac"></tbody>
+          </table>
+        </div>
+        <p id="loss-ab-note" class="muted-note" style="margin-top: 12px;"></p>
+      </div>
+    </div>
+
+    <!-- PART D: MARGINAL COSTING & BREAK-EVEN -->
+    <div class="card" id="be-card">
+      <div class="card-header">
+        <h3>Marginal Costing &amp; Break-Even Analysis</h3>
+        <span class="badge badge-forest">Module 4 &bull; CVP</span>
+      </div>
+      <div class="card-body">
+        <p class="muted-note" style="margin-top:0;">Contribution = Selling price &minus; Variable cost. Break-even is where contribution exactly covers fixed costs; the margin of safety is how far sales can fall before a loss.</p>
+        <div class="toolbar-actions" style="margin-bottom: 16px;">
+          <button type="button" class="btn btn-sm" data-be-preset="be_bottles">Steel water bottles (slide)</button>
+          <button type="button" class="btn btn-sm btn-accent-soft" id="be-use-job">Use this job</button>
+        </div>
+        <div class="grid-2-wide-left">
+          <div>
+            <div class="form-grid">
+              <div class="field"><label for="be-sp">Selling price per unit (₹)</label><input type="number" id="be-sp" min="0" step="1"></div>
+              <div class="field"><label for="be-vc">Variable (marginal) cost per unit (₹)</label><input type="number" id="be-vc" min="0" step="1"></div>
+              <div class="field"><label for="be-fc">Total fixed costs (₹)</label><input type="number" id="be-fc" min="0" step="100"></div>
+              <div class="field"><label for="be-units">Actual / planned sales (units)</label><input type="number" id="be-units" min="0" step="1"></div>
+              <div class="field"><label for="be-target">Target profit (₹)</label><input type="number" id="be-target" min="0" step="100"></div>
+            </div>
+            <p id="be-job-note" class="field-hint"></p>
+          </div>
+          <div>
+            <div class="kpi-grid kpi-grid-2">
+              <div class="kpi-tile tone-blue"><div class="kpi-label">Contribution / unit</div><div class="kpi-value" id="be-kpi-c">₹0.00</div><div class="kpi-sub" id="be-kpi-pv">P/V ratio 0%</div></div>
+              <div class="kpi-tile tone-violet"><div class="kpi-label">Break-even point</div><div class="kpi-value" id="be-kpi-bep">0 units</div><div class="kpi-sub" id="be-kpi-bep-rs">₹0.00 sales</div></div>
+              <div class="kpi-tile tone-teal"><div class="kpi-label">Margin of safety</div><div class="kpi-value" id="be-kpi-mos">0 units</div><div class="kpi-sub" id="be-kpi-mos-sub">0%</div></div>
+              <div class="kpi-tile tone-amber"><div class="kpi-label">Units for target profit</div><div class="kpi-value" id="be-kpi-target">0 units</div><div class="kpi-sub" id="be-kpi-target-rs">₹0.00 sales</div></div>
+            </div>
+            <div id="be-working" class="working-box" style="margin-top: 4px;"></div>
           </div>
         </div>
 

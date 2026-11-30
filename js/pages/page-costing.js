@@ -1,7 +1,7 @@
 /**
  * page-costing.js
- * Controls Page 2 (costing.html): Job Card record, Hierarchical Cost Sheet,
- * Overhead absorption rules, and Markup vs. Margin Profit Calculator.
+ * Controls Page 2 (costing.html): Job Card record, Hierarchical Cost Sheet (with Module 3 stock
+ * adjustments), overhead absorption, conversion cost, and Markup / Margin / Fixed profit.
  */
 (function (root) {
   'use strict';
@@ -9,144 +9,203 @@
   var state = root.JobShopState.load();
   var fmt = root.JobShopState.formatINR;
   var esc = root.JobShopState.escapeHTML;
+  var $ = function (id) { return document.getElementById(id); };
+  var num = function (id) { return Number($(id).value) || 0; };
+  var setVal = function (id, v) { $(id).value = (v === undefined || v === null) ? 0 : v; };
 
+  // ---------------------------------------------------------------------------
+  // Cost sheet
+  // ---------------------------------------------------------------------------
   function syncInputsFromState() {
-    // Job Card meta
-    document.getElementById('jc-job-id').value = state.jobMeta.jobId;
-    document.getElementById('jc-customer').value = state.jobMeta.customerName;
-    document.getElementById('jc-part').value = state.jobMeta.partName;
-    document.getElementById('jc-mrn').value = state.jobMeta.mrnNo;
-    document.getElementById('jc-tt').value = state.jobMeta.timeTicketNo;
-    document.getElementById('jc-machine').value = state.jobMeta.machineCenter;
-    document.getElementById('jc-date').value = state.jobMeta.issueDate;
-    document.getElementById('jc-qty').value = state.costInputs.quantity;
+    var c = state.costInputs;
+    $('jc-job-id').value = state.jobMeta.jobId;
+    $('jc-customer').value = state.jobMeta.customerName;
+    $('jc-part').value = state.jobMeta.partName;
+    $('jc-mrn').value = state.jobMeta.mrnNo;
+    $('jc-tt').value = state.jobMeta.timeTicketNo;
+    $('jc-machine').value = state.jobMeta.machineCenter;
+    $('jc-date').value = state.jobMeta.issueDate;
+    setVal('jc-qty', c.quantity);
 
-    // Direct Costs
-    document.getElementById('cs-dm').value = state.costInputs.directMaterial;
-    document.getElementById('cs-scrap').value = state.costInputs.scrapCredit;
-    document.getElementById('cs-dl-hrs').value = state.costInputs.labourHours;
-    document.getElementById('cs-dl-rate').value = state.costInputs.labourRate;
-    document.getElementById('cs-de').value = state.costInputs.directExpenses;
+    setVal('cs-dm', c.directMaterial);
+    setVal('cs-scrap', c.scrapCredit);
+    setVal('cs-dl-hrs', c.labourHours);
+    setVal('cs-dl-rate', c.labourRate);
+    setVal('cs-de', c.directExpenses);
 
-    // Overheads
-    document.getElementById('cs-foh-mode').value = state.costInputs.factoryOhMode;
-    document.getElementById('cs-mach-hrs').value = state.costInputs.machineHours;
-    document.getElementById('cs-mhr').value = state.costInputs.machineHourRate;
-    document.getElementById('cs-foh-pct').value = state.costInputs.factoryOhPct;
-    document.getElementById('cs-foh-fixed').value = state.costInputs.factoryOhFixed;
-    document.getElementById('cs-foh-actual').value = state.costInputs.actualFactoryOverhead == null ? '' : state.costInputs.actualFactoryOverhead;
+    $('cs-foh-mode').value = c.factoryOhMode;
+    setVal('cs-mach-hrs', c.machineHours);
+    setVal('cs-mhr', c.machineHourRate);
+    setVal('cs-foh-pct', c.factoryOhPct);
+    setVal('cs-foh-fixed', c.factoryOhFixed);
+    $('cs-foh-actual').value = c.actualFactoryOverhead == null ? '' : c.actualFactoryOverhead;
 
-    document.getElementById('cs-aoh-mode').value = state.costInputs.adminOhMode;
-    document.getElementById('cs-aoh-pct').value = state.costInputs.adminOhPct;
-    document.getElementById('cs-aoh-fixed').value = state.costInputs.adminOhFixed;
+    $('cs-aoh-mode').value = c.adminOhMode;
+    setVal('cs-aoh-pct', c.adminOhPct);
+    setVal('cs-aoh-fixed', c.adminOhFixed);
+    $('cs-soh-mode').value = c.sellingOhMode;
+    setVal('cs-soh-pct', c.sellingOhPct);
+    setVal('cs-soh-fixed', c.sellingOhFixed);
 
-    document.getElementById('cs-soh-mode').value = state.costInputs.sellingOhMode;
-    document.getElementById('cs-soh-pct').value = state.costInputs.sellingOhPct;
-    document.getElementById('cs-soh-fixed').value = state.costInputs.sellingOhFixed;
+    setVal('cs-profit-pct', c.profitPct);
+    setVal('cs-profit-fixed', c.profitFixed);
 
-    // Profit
-    document.getElementById('cs-profit-pct').value = state.costInputs.profitPct;
+    $('cs-use-rm').checked = !!c.useRmStock;
+    setVal('cs-rm-open', c.rmOpening);
+    setVal('cs-rm-purch', c.rmPurchases);
+    setVal('cs-rm-close', c.rmClosing);
+    setVal('cs-rm-freight', c.rmFreight);
+    setVal('cs-op-wip', c.openingWip);
+    setVal('cs-cl-wip', c.closingWip);
+    setVal('cs-op-fg', c.openingFg);
+    setVal('cs-cl-fg', c.closingFg);
+    // Open the adjustments panel automatically if any adjustment is in use
+    if (c.useRmStock || c.openingWip || c.closingWip || c.openingFg || c.closingFg) $('adj-details').open = true;
+
     updateModeFieldsVisibility();
   }
 
   function updateModeFieldsVisibility() {
-    var fMode = document.getElementById('cs-foh-mode').value;
-    document.getElementById('foh-mhr-fields').style.display = fMode === 'mhr' ? 'grid' : 'none';
-    document.getElementById('foh-pct-field').style.display = fMode === 'pct_dl' ? 'block' : 'none';
-    document.getElementById('foh-fixed-field').style.display = fMode === 'fixed' ? 'block' : 'none';
+    var fMode = $('cs-foh-mode').value;
+    $('foh-mhr-fields').style.display = fMode === 'mhr' ? 'grid' : 'none';
+    $('foh-pct-field').style.display = fMode === 'pct_dl' ? 'block' : 'none';
+    $('foh-fixed-field').style.display = fMode === 'fixed' ? 'block' : 'none';
 
-    var aMode = document.getElementById('cs-aoh-mode').value;
-    document.getElementById('aoh-pct-field').style.display = aMode === 'pct_works' ? 'block' : 'none';
-    document.getElementById('aoh-fixed-field').style.display = aMode === 'fixed' ? 'block' : 'none';
+    var aMode = $('cs-aoh-mode').value;
+    $('aoh-pct-field').style.display = aMode === 'pct_works' ? 'block' : 'none';
+    $('aoh-fixed-field').style.display = aMode === 'fixed' ? 'block' : 'none';
 
-    var sMode = document.getElementById('cs-soh-mode').value;
-    document.getElementById('soh-pct-field').style.display = sMode !== 'fixed' ? 'block' : 'none';
-    document.getElementById('soh-fixed-field').style.display = sMode === 'fixed' ? 'block' : 'none';
+    var sMode = $('cs-soh-mode').value;
+    $('soh-pct-field').style.display = sMode !== 'fixed' ? 'block' : 'none';
+    $('soh-fixed-field').style.display = sMode === 'fixed' ? 'block' : 'none';
 
     var pMode = state.costInputs.profitMode;
-    document.getElementById('btn-profit-markup').classList.toggle('active', pMode === 'markup_cost');
-    document.getElementById('btn-profit-margin').classList.toggle('active', pMode === 'margin_sales');
+    $('btn-profit-markup').classList.toggle('active', pMode === 'markup_cost');
+    $('btn-profit-margin').classList.toggle('active', pMode === 'margin_sales');
+    $('btn-profit-fixed').classList.toggle('active', pMode === 'fixed');
+    $('cs-profit-pct').style.display = pMode === 'fixed' ? 'none' : 'block';
+    $('cs-profit-fixed').style.display = pMode === 'fixed' ? 'block' : 'none';
+
+    var useRm = $('cs-use-rm').checked;
+    $('rm-fields').style.display = useRm ? 'grid' : 'none';
+    $('cs-dm').disabled = useRm;
+
+    // "My Job" only makes sense while a benchmark / blank sheet has replaced the user's job
+    var myJobBtn = $('btn-my-job');
+    var canRestore = !!state.savedJob && !!state.jobMeta.presetKey;
+    myJobBtn.disabled = !canRestore;
+    myJobBtn.title = canRestore
+      ? 'Brings back the job you set up in Step 1 (' + (state.savedJob.jobMeta.jobId || '') + ')'
+      : (state.jobMeta.presetKey ? 'No job from Step 1 has been saved yet' : 'You are already working on your own job');
   }
 
-  function readAndRenderCostSheet() {
-    state.jobMeta.jobId = document.getElementById('jc-job-id').value.trim() || 'JOB-001';
-    state.jobMeta.customerName = document.getElementById('jc-customer').value.trim() || 'Client';
-    state.jobMeta.partName = document.getElementById('jc-part').value.trim() || 'Custom Job';
-    state.jobMeta.mrnNo = document.getElementById('jc-mrn').value.trim() || 'MRN-01';
-    state.jobMeta.timeTicketNo = document.getElementById('jc-tt').value.trim() || 'TT-01';
-    state.jobMeta.machineCenter = document.getElementById('jc-machine').value.trim() || 'Cell-1';
-    state.jobMeta.issueDate = document.getElementById('jc-date').value || '2026-11-26';
+  function readCostInputs() {
+    var c = state.costInputs;
+    state.jobMeta.jobId = $('jc-job-id').value.trim() || 'JOB-001';
+    state.jobMeta.customerName = $('jc-customer').value.trim() || 'Client';
+    state.jobMeta.partName = $('jc-part').value.trim() || 'Custom Job';
+    state.jobMeta.mrnNo = $('jc-mrn').value.trim() || 'MRN-01';
+    state.jobMeta.timeTicketNo = $('jc-tt').value.trim() || 'TT-01';
+    state.jobMeta.machineCenter = $('jc-machine').value.trim() || 'Cell-1';
+    state.jobMeta.issueDate = $('jc-date').value || '2026-11-26';
 
-    state.costInputs.quantity = Math.max(1, Number(document.getElementById('jc-qty').value) || 1);
-    state.costInputs.directMaterial = Number(document.getElementById('cs-dm').value) || 0;
-    state.costInputs.scrapCredit = Number(document.getElementById('cs-scrap').value) || 0;
-    state.costInputs.labourHours = Number(document.getElementById('cs-dl-hrs').value) || 0;
-    state.costInputs.labourRate = Number(document.getElementById('cs-dl-rate').value) || 0;
-    state.costInputs.directExpenses = Number(document.getElementById('cs-de').value) || 0;
+    c.quantity = Math.max(1, num('jc-qty') || 1);
+    c.directMaterial = num('cs-dm');
+    c.scrapCredit = num('cs-scrap');
+    c.labourHours = num('cs-dl-hrs');
+    c.labourRate = num('cs-dl-rate');
+    c.directExpenses = num('cs-de');
 
-    state.costInputs.factoryOhMode = document.getElementById('cs-foh-mode').value;
-    state.costInputs.machineHours = Number(document.getElementById('cs-mach-hrs').value) || 0;
-    state.costInputs.machineHourRate = Number(document.getElementById('cs-mhr').value) || 0;
-    state.costInputs.factoryOhPct = Number(document.getElementById('cs-foh-pct').value) || 0;
-    state.costInputs.factoryOhFixed = Number(document.getElementById('cs-foh-fixed').value) || 0;
-    var actualRaw = document.getElementById('cs-foh-actual').value;
-    state.costInputs.actualFactoryOverhead = actualRaw === '' ? null : (Number(actualRaw) || 0);
+    c.factoryOhMode = $('cs-foh-mode').value;
+    c.machineHours = num('cs-mach-hrs');
+    c.machineHourRate = num('cs-mhr');
+    c.factoryOhPct = num('cs-foh-pct');
+    c.factoryOhFixed = num('cs-foh-fixed');
+    var actualRaw = $('cs-foh-actual').value;
+    c.actualFactoryOverhead = actualRaw === '' ? null : (Number(actualRaw) || 0);
 
-    state.costInputs.adminOhMode = document.getElementById('cs-aoh-mode').value;
-    state.costInputs.adminOhPct = Number(document.getElementById('cs-aoh-pct').value) || 0;
-    state.costInputs.adminOhFixed = Number(document.getElementById('cs-aoh-fixed').value) || 0;
+    c.adminOhMode = $('cs-aoh-mode').value;
+    c.adminOhPct = num('cs-aoh-pct');
+    c.adminOhFixed = num('cs-aoh-fixed');
+    c.sellingOhMode = $('cs-soh-mode').value;
+    c.sellingOhPct = num('cs-soh-pct');
+    c.sellingOhFixed = num('cs-soh-fixed');
 
-    state.costInputs.sellingOhMode = document.getElementById('cs-soh-mode').value;
-    state.costInputs.sellingOhPct = Number(document.getElementById('cs-soh-pct').value) || 0;
-    state.costInputs.sellingOhFixed = Number(document.getElementById('cs-soh-fixed').value) || 0;
+    c.profitPct = num('cs-profit-pct');
+    c.profitFixed = num('cs-profit-fixed');
 
-    state.costInputs.profitPct = Number(document.getElementById('cs-profit-pct').value) || 0;
+    c.useRmStock = $('cs-use-rm').checked;
+    c.rmOpening = num('cs-rm-open');
+    c.rmPurchases = num('cs-rm-purch');
+    c.rmClosing = num('cs-rm-close');
+    c.rmFreight = num('cs-rm-freight');
+    c.openingWip = num('cs-op-wip');
+    c.closingWip = num('cs-cl-wip');
+    c.openingFg = num('cs-op-fg');
+    c.closingFg = num('cs-cl-fg');
+  }
 
-    root.JobShopState.save(state);
+  function row(label, working, total, perUnit, cls) {
+    return '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + label +
+      (working ? '<span class="working-subline">' + working + '</span>' : '') +
+      '</td><td class="num">' + total + '</td><td class="num">' + perUnit + '</td></tr>';
+  }
+  function less(v) { return '(' + fmt(v) + ')'; }
 
+  function renderCostSheet() {
     var res = root.JobShopCosting.calculateJobCostSheet(state.costInputs);
+    var pu = res.perUnit;
 
-    // KPI tiles
-    document.getElementById('kpi-prime').textContent = fmt(res.primeCost);
-    document.getElementById('kpi-works').textContent = fmt(res.worksCost);
-    document.getElementById('kpi-total-cost').textContent = fmt(res.costOfSales);
-    document.getElementById('kpi-quote').textContent = fmt(res.quotationPrice);
-    document.getElementById('kpi-unit-quote').textContent = fmt(res.perUnit.quotationPrice) + ' / unit';
+    // Direct Materials field mirrors the stock calculation when that option is on
+    if (state.costInputs.useRmStock) $('cs-dm').value = res.directMaterial;
 
-    // Formal Job Card Display
-    document.getElementById('job-card-summary').innerHTML = '' +
+    $('kpi-prime').textContent = fmt(res.primeCost);
+    $('kpi-works').textContent = fmt(res.worksCost);
+    $('kpi-total-cost').textContent = fmt(res.costOfSales);
+    $('kpi-quote').textContent = fmt(res.quotationPrice);
+    $('kpi-unit-quote').textContent = fmt(pu.quotationPrice) + ' / unit';
+
+    $('job-card-summary').innerHTML = '' +
       '<div class="meta-cell"><label>Job Order No.</label><span>' + esc(state.jobMeta.jobId) + '</span></div>' +
       '<div class="meta-cell"><label>Customer</label><span>' + esc(state.jobMeta.customerName) + '</span></div>' +
       '<div class="meta-cell"><label>Material Req. (MRN)</label><span>' + esc(state.jobMeta.mrnNo) + '</span></div>' +
       '<div class="meta-cell"><label>Time Ticket / Machine</label><span>' + esc(state.jobMeta.timeTicketNo) + ' (' + esc(state.jobMeta.machineCenter) + ')</span></div>';
 
-    // Cost Sheet Table Rows
-    var scrapHtml = res.scrapCredit > 0
-      ? '<tr><td>Less: Recoverable Scrap Realized<span class="working-subline">Chip / scrap recovery credit deducted at Works level</span></td><td class="num">(' + fmt(res.scrapCredit) + ')</td><td class="num">(' + fmt(res.perUnit.scrapCredit) + ')</td></tr>'
-      : '';
+    var dmWorking = res.rmWorking
+      ? esc(res.rmWorking)
+      : 'Issued per ' + esc(state.jobMeta.mrnNo) + ' (' + esc(state.costInputs.sourceLabel || '') + ')';
 
-    var tbody = document.getElementById('cost-sheet-tbody');
-    tbody.innerHTML = '' +
-      '<tr><td>Direct Materials Consumed<span class="working-subline">Issued per ' + esc(state.jobMeta.mrnNo) + ' (' + esc(state.costInputs.sourceLabel) + ')</span></td><td class="num">' + fmt(res.directMaterial) + '</td><td class="num">' + fmt(res.perUnit.directMaterial) + '</td></tr>' +
-      '<tr><td>Direct Labour Wages<span class="working-subline">' + res.labourHours + ' hrs &times; ' + fmt(res.labourRate) + '/hr (' + esc(state.jobMeta.timeTicketNo) + ')</span></td><td class="num">' + fmt(res.directLabour) + '</td><td class="num">' + fmt(res.perUnit.directLabour) + '</td></tr>' +
-      '<tr><td>Direct Expenses (Tooling / CAD Setup)</td><td class="num">' + fmt(res.directExpenses) + '</td><td class="num">' + fmt(res.perUnit.directExpenses) + '</td></tr>' +
-      '<tr class="subtotal-row"><td>PRIME COST</td><td class="num">' + fmt(res.primeCost) + '</td><td class="num">' + fmt(res.perUnit.primeCost) + '</td></tr>' +
-      '<tr><td>Add: Factory / Works Overheads<span class="working-subline">' + esc(res.factoryWorking) + '</span></td><td class="num">' + fmt(res.factoryOverheads) + '</td><td class="num">' + fmt(res.perUnit.factoryOverheads) + '</td></tr>' +
-      scrapHtml +
-      '<tr class="subtotal-row"><td>WORKS COST (FACTORY COST)</td><td class="num">' + fmt(res.worksCost) + '</td><td class="num">' + fmt(res.perUnit.worksCost) + '</td></tr>' +
-      '<tr><td>Add: Office &amp; Administration Overheads<span class="working-subline">' + esc(res.adminWorking) + '</span></td><td class="num">' + fmt(res.adminOverheads) + '</td><td class="num">' + fmt(res.perUnit.adminOverheads) + '</td></tr>' +
-      '<tr class="subtotal-row"><td>COST OF PRODUCTION</td><td class="num">' + fmt(res.costOfProduction) + '</td><td class="num">' + fmt(res.perUnit.costOfProduction) + '</td></tr>' +
-      '<tr><td>Add: Selling &amp; Distribution Overheads<span class="working-subline">' + esc(res.sellingWorking) + '</span></td><td class="num">' + fmt(res.sellingOverheads) + '</td><td class="num">' + fmt(res.perUnit.sellingOverheads) + '</td></tr>' +
-      '<tr class="subtotal-row"><td>COST OF SALES (TOTAL COST)</td><td class="num">' + fmt(res.costOfSales) + '</td><td class="num">' + fmt(res.perUnit.costOfSales) + '</td></tr>' +
-      '<tr><td>Add: Target Profit<span class="working-subline">' + esc(res.profitWorking) + '</span></td><td class="num">' + fmt(res.profitAmount) + '</td><td class="num">' + fmt(res.perUnit.profitAmount) + '</td></tr>' +
-      '<tr class="total-row"><td>FINAL QUOTATION / SELLING PRICE</td><td class="num">' + fmt(res.quotationPrice) + '</td><td class="num">' + fmt(res.perUnit.quotationPrice) + '</td></tr>';
+    var html = '' +
+      row('Direct Materials Consumed', dmWorking, fmt(res.directMaterial), fmt(pu.directMaterial)) +
+      row('Direct Labour Wages', res.labourHours + ' hrs &times; ' + fmt(res.labourRate) + '/hr (' + esc(state.jobMeta.timeTicketNo) + ')', fmt(res.directLabour), fmt(pu.directLabour)) +
+      row('Direct Expenses (Tooling / CAD Setup)', '', fmt(res.directExpenses), fmt(pu.directExpenses)) +
+      row('PRIME COST', '', fmt(res.primeCost), fmt(pu.primeCost), 'subtotal-row') +
+      row('Add: Factory / Works Overheads', esc(res.factoryWorking), fmt(res.factoryOverheads), fmt(pu.factoryOverheads));
+    if (res.openingWip > 0) html += row('Add: Opening Work-in-Progress', '', fmt(res.openingWip), fmt(pu.openingWip));
+    if (res.closingWip > 0) html += row('Less: Closing Work-in-Progress', '', less(res.closingWip), less(pu.closingWip));
+    if (res.scrapCredit > 0) html += row('Less: Sale of Scrap', 'Scrap / chip recovery credited at Works level', less(res.scrapCredit), less(pu.scrapCredit));
+    html += row('WORKS COST (FACTORY COST)', '', fmt(res.worksCost), fmt(pu.worksCost), 'subtotal-row') +
+      row('Add: Office &amp; Administration Overheads', esc(res.adminWorking), fmt(res.adminOverheads), fmt(pu.adminOverheads)) +
+      row('COST OF PRODUCTION', '', fmt(res.costOfProduction), fmt(pu.costOfProduction), 'subtotal-row');
+    if (res.openingFg > 0 || res.closingFg > 0) {
+      if (res.openingFg > 0) html += row('Add: Opening Finished Goods', '', fmt(res.openingFg), fmt(pu.openingFg));
+      if (res.closingFg > 0) html += row('Less: Closing Finished Goods', '', less(res.closingFg), less(pu.closingFg));
+      html += row('COST OF GOODS SOLD', '', fmt(res.costOfGoodsSold), fmt(pu.costOfGoodsSold), 'subtotal-row');
+    }
+    html += row('Add: Selling &amp; Distribution Overheads', esc(res.sellingWorking), fmt(res.sellingOverheads), fmt(pu.sellingOverheads)) +
+      row('COST OF SALES (TOTAL COST)', '', fmt(res.costOfSales), fmt(pu.costOfSales), 'subtotal-row') +
+      row('Add: Profit', esc(res.profitWorking), fmt(res.profitAmount), fmt(pu.profitAmount)) +
+      row('FINAL QUOTATION / SELLING PRICE', '', fmt(res.quotationPrice), fmt(pu.quotationPrice), 'total-row');
+    $('cost-sheet-tbody').innerHTML = html;
 
-    document.getElementById('profit-audit-note').innerHTML = '' +
-      '<strong>Pricing Audit:</strong> Target Profit of <strong>' + fmt(res.profitAmount) + '</strong> equals ' +
-      '<strong>' + res.effectiveMarkupOnCost.toFixed(2) + '% Markup on Cost</strong> and ' +
-      '<strong>' + res.effectiveMarginOnSales.toFixed(2) + '% Gross Margin on Sales</strong>.';
+    $('profit-audit-note').innerHTML = '' +
+      '<strong>Pricing Audit:</strong> Profit of <strong>' + fmt(res.profitAmount) + '</strong> = ' +
+      '<strong>' + res.effectiveMarkupOnCost.toFixed(2) + '% markup on cost</strong> = ' +
+      '<strong>' + res.effectiveMarginOnSales.toFixed(2) + '% margin on sales</strong>.' +
+      '<div class="audit-line"><strong>Conversion Cost</strong> = Direct Labour + Factory OH = ' + fmt(res.directLabour) + ' + ' +
+      fmt(res.factoryOverheads) + ' = <strong>' + fmt(res.conversionCost) + '</strong> (' + fmt(pu.conversionCost) + ' / unit)</div>';
 
-    var absEl = document.getElementById('absorption-note');
+    var absEl = $('absorption-note');
     if (res.absorption) {
       var a = res.absorption;
       absEl.style.display = 'block';
@@ -157,51 +216,51 @@
     } else {
       absEl.style.display = 'none';
     }
-
     root.JobShopNav.renderJobStatusBar();
   }
 
+  // ---------------------------------------------------------------------------
+  function renderAll() {
+    readCostInputs();
+    root.JobShopState.save(state);
+    updateModeFieldsVisibility();
+    renderCostSheet();
+  }
+
+  function setProfitMode(mode) {
+    state.costInputs.profitMode = mode;
+    updateModeFieldsVisibility();
+    renderAll();
+  }
+
   function bindEvents() {
-    document.getElementById('btn-profit-markup').addEventListener('click', function () {
-      state.costInputs.profitMode = 'markup_cost';
-      updateModeFieldsVisibility();
-      readAndRenderCostSheet();
+    $('btn-profit-markup').addEventListener('click', function () { setProfitMode('markup_cost'); });
+    $('btn-profit-margin').addEventListener('click', function () { setProfitMode('margin_sales'); });
+    $('btn-profit-fixed').addEventListener('click', function () { setProfitMode('fixed'); });
+
+    ['cs-foh-mode', 'cs-aoh-mode', 'cs-soh-mode', 'cs-use-rm'].forEach(function (id) {
+      $(id).addEventListener('change', renderAll);
     });
 
-    document.getElementById('btn-profit-margin').addEventListener('click', function () {
-      state.costInputs.profitMode = 'margin_sales';
-      updateModeFieldsVisibility();
-      readAndRenderCostSheet();
-    });
-
-    ['cs-foh-mode', 'cs-aoh-mode', 'cs-soh-mode'].forEach(function (id) {
-      document.getElementById(id).addEventListener('change', function () {
-        updateModeFieldsVisibility();
-        readAndRenderCostSheet();
-      });
-    });
-
-    document.querySelectorAll('input').forEach(function (inp) {
-      inp.addEventListener('input', readAndRenderCostSheet);
+    document.querySelectorAll('main input').forEach(function (inp) {
+      inp.addEventListener('input', renderAll);
     });
 
     document.querySelectorAll('[data-preset]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         state = root.JobShopState.applyPreset(state, btn.getAttribute('data-preset'));
         syncInputsFromState();
-        readAndRenderCostSheet();
+        renderAll();
       });
     });
 
-    document.getElementById('btn-print-costing').addEventListener('click', function () {
-      root.print();
-    });
+    $('btn-print-costing').addEventListener('click', function () { root.print(); });
   }
 
   document.addEventListener('DOMContentLoaded', function () {
     root.JobShopNav.renderHeader('costing');
     syncInputsFromState();
-    readAndRenderCostSheet();
+    renderAll();
     bindEvents();
   });
 }(window));

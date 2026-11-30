@@ -22,6 +22,9 @@
     document.getElementById('mob-sunk').value = state.makeOrBuyInputs.sunkFixedExcluded;
     document.getElementById('mob-vendor-price').value = state.makeOrBuyInputs.vendorUnitPrice;
     document.getElementById('mob-vendor-freight').value = state.makeOrBuyInputs.vendorLogistics;
+
+    syncFields(LOSS_FIELDS, state.lossInputs);
+    syncFields(BE_FIELDS, state.beInputs);
   }
 
   function renderAll() {
@@ -37,6 +40,8 @@
     state.makeOrBuyInputs.vendorUnitPrice = Number(document.getElementById('mob-vendor-price').value) || 0;
     state.makeOrBuyInputs.vendorLogistics = Number(document.getElementById('mob-vendor-freight').value) || 0;
 
+    renderLoss();
+    renderBreakEven();
     root.JobShopState.save(state);
 
     // 1. EBQ Calculation & Rendering
@@ -111,9 +116,150 @@
       'Sunk Cost Rule: Fixed factory rent/allocated salaries of ' + fmt(mob.sunkFixedExcluded) + ' remain unchanged under both options and are excluded from differential decision analysis.';
   }
 
+  // ---------------------------------------------------------------------------
+  // Normal & abnormal loss (process costing)
+  // ---------------------------------------------------------------------------
+  var LOSS_FIELDS = [['loss-input', 'inputUnits'], ['loss-actual', 'actualOutput'], ['loss-mat', 'materialCost'],
+    ['loss-lab', 'labourCost'], ['loss-oh', 'overheadCost'], ['loss-nl-pct', 'normalLossPct'], ['loss-scrap', 'scrapValuePerUnit']];
+  var BE_FIELDS = [['be-sp', 'sellingPrice'], ['be-vc', 'variableCost'], ['be-fc', 'fixedCost'], ['be-units', 'actualUnits'], ['be-target', 'targetProfit']];
+  var n2 = function (v) { return (Number(v) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 }); };
+
+  function syncFields(fields, obj) {
+    fields.forEach(function (f) { document.getElementById(f[0]).value = Number(obj[f[1]]) || 0; });
+  }
+  function readFields(fields, obj) {
+    fields.forEach(function (f) { obj[f[1]] = Number(document.getElementById(f[0]).value) || 0; });
+  }
+
+  function renderLoss() {
+    readFields(LOSS_FIELDS, state.lossInputs);
+    var r = root.JobShopBatch.evaluateProcessLoss(state.lossInputs);
+    var w = document.getElementById('loss-working');
+    var ac = document.getElementById('loss-process-ac');
+    if (!r.valid) {
+      w.textContent = r.error;
+      ac.innerHTML = '';
+      return;
+    }
+    var isGain = r.abnormalGainUnits > 0;
+    var abUnits = isGain ? r.abnormalGainUnits : r.abnormalLossUnits;
+    document.getElementById('loss-kpi-rate').textContent = fmt(r.ratePerUnit);
+    document.getElementById('loss-kpi-ab-label').textContent = isGain ? 'Abnormal gain' : 'Abnormal loss';
+    document.getElementById('loss-kpi-ab').textContent = fmt(isGain ? r.abnormalGainValue : r.abnormalLossValue);
+    document.getElementById('loss-kpi-ab-sub').textContent = n2(abUnits) + ' units × ' + fmt(r.ratePerUnit);
+
+    w.innerHTML = '' +
+      'Normal loss = ' + n2(r.inputUnits) + ' × ' + n2(r.normalLossPct) + '% = <strong>' + n2(r.normalLossUnits) + ' units</strong><br>' +
+      'Expected output = ' + n2(r.inputUnits) + ' − ' + n2(r.normalLossUnits) + ' = ' + n2(r.expectedOutput) + ' units<br>' +
+      (isGain
+        ? 'Abnormal gain = ' + n2(r.actualOutput) + ' actual − ' + n2(r.expectedOutput) + ' expected = <strong>' + n2(r.abnormalGainUnits) + ' units</strong><br>'
+        : 'Abnormal loss = ' + n2(r.expectedOutput) + ' expected − ' + n2(r.actualOutput) + ' actual = <strong>' + n2(r.abnormalLossUnits) + ' units</strong><br>') +
+      'Net cost = ' + fmt(r.grossCost) + ' − scrap of normal loss ' + fmt(r.normalLossScrap) + ' = ' + fmt(r.netCost) + '<br>' +
+      'Cost per unit = ' + fmt(r.netCost) + ' ÷ ' + n2(r.expectedOutput) + ' = <strong>' + fmt(r.ratePerUnit) + '</strong><br>' +
+      'Good output = ' + n2(r.actualOutput) + ' × ' + fmt(r.ratePerUnit) + ' = <strong>' + fmt(r.goodOutputValue) + '</strong>';
+
+    var pa = r.processAccount;
+    var rows = Math.max(pa.dr.length, pa.cr.length);
+    var html = '';
+    for (var i = 0; i < rows; i++) {
+      var d = pa.dr[i], c = pa.cr[i];
+      html += '<tr>' +
+        '<td>' + (d ? esc(d.particulars) : '') + '</td><td class="num">' + (d && d.units != null ? n2(d.units) : '') + '</td><td class="num">' + (d ? fmt(d.amount) : '') + '</td>' +
+        '<td class="t-split">' + (c ? esc(c.particulars) : '') + '</td><td class="num">' + (c && c.units != null ? n2(c.units) : '') + '</td><td class="num">' + (c ? fmt(c.amount) : '') + '</td>' +
+        '</tr>';
+    }
+    html += '<tr class="total-row"><td>Total</td><td class="num">' + n2(pa.drUnits) + '</td><td class="num">' + fmt(pa.drTotal) + '</td>' +
+      '<td class="t-split">Total</td><td class="num">' + n2(pa.crUnits) + '</td><td class="num">' + fmt(pa.crTotal) + '</td></tr>';
+    ac.innerHTML = html;
+
+    document.getElementById('loss-ab-note').innerHTML = isGain
+      ? '<strong>Abnormal Gain A/c:</strong> gain ' + fmt(r.abnormalGainValue) + ' − scrap income forgone on ' + n2(abUnits) + ' units (' + fmt(r.abnormalScrapValue) + ') = <strong>' + fmt(r.netToCostingPL) + '</strong> credited to Costing P&amp;L.'
+      : (r.abnormalLossUnits > 0
+        ? '<strong>Abnormal Loss A/c:</strong> loss ' + fmt(r.abnormalLossValue) + ' − scrap sold ' + fmt(r.abnormalScrapValue) + ' = <strong>' + fmt(r.netToCostingPL) + '</strong> written off to Costing P&amp;L (not charged to good output).'
+        : 'No abnormal loss or gain: actual output equals expected output.');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Marginal costing & break-even
+  // ---------------------------------------------------------------------------
+  function renderBreakEven() {
+    readFields(BE_FIELDS, state.beInputs);
+    var b = root.JobShopBatch.evaluateBreakEven(state.beInputs);
+    var w = document.getElementById('be-working');
+    if (!b.valid) {
+      w.textContent = b.error;
+      ['be-kpi-c', 'be-kpi-bep', 'be-kpi-mos', 'be-kpi-target'].forEach(function (id) { document.getElementById(id).textContent = '—'; });
+      return;
+    }
+    document.getElementById('be-kpi-c').textContent = fmt(b.contributionPerUnit);
+    document.getElementById('be-kpi-pv').textContent = 'P/V ratio ' + n2(b.pvRatio) + '%';
+    document.getElementById('be-kpi-bep').textContent = n2(b.bepUnits) + ' units';
+    document.getElementById('be-kpi-bep-rs').textContent = fmt(b.bepSales) + ' sales';
+    document.getElementById('be-kpi-mos').textContent = n2(b.mosUnits) + ' units';
+    document.getElementById('be-kpi-mos-sub').textContent = fmt(b.mosSales) + ' (' + n2(b.mosPct) + '% of sales)';
+    document.getElementById('be-kpi-target').textContent = n2(b.targetUnits) + ' units';
+    document.getElementById('be-kpi-target-rs').textContent = fmt(b.targetSales) + ' sales';
+    w.innerHTML = '' +
+      'Contribution = ' + fmt(b.sellingPrice) + ' − ' + fmt(b.variableCost) + ' = <strong>' + fmt(b.contributionPerUnit) + '</strong>; P/V = ' + n2(b.pvRatio) + '%<br>' +
+      'BEP = ' + fmt(b.fixedCost) + ' ÷ ' + fmt(b.contributionPerUnit) + ' = <strong>' + n2(b.bepUnits) + ' units</strong> (' + fmt(b.bepSales) + ')<br>' +
+      'Margin of safety = ' + n2(b.actualUnits) + ' − ' + n2(b.bepUnits) + ' = <strong>' + n2(b.mosUnits) + ' units</strong><br>' +
+      'Target units = (' + fmt(b.fixedCost) + ' + ' + fmt(b.targetProfit) + ') ÷ ' + fmt(b.contributionPerUnit) + ' = <strong>' + n2(b.targetUnits) + ' units</strong><br>' +
+      'Profit at ' + n2(b.actualUnits) + ' units = ' + n2(b.actualUnits) + ' × ' + fmt(b.contributionPerUnit) + ' − ' + fmt(b.fixedCost) + ' = <strong>' + fmt(b.profitAtActual) + '</strong>';
+  }
+
   function bindEvents() {
     document.querySelectorAll('input').forEach(function (inp) {
       inp.addEventListener('input', renderAll);
+    });
+
+    document.querySelectorAll('[data-loss-preset]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state = root.JobShopState.applyPreset(state, btn.getAttribute('data-loss-preset'));
+        syncFields(LOSS_FIELDS, state.lossInputs);
+        renderAll();
+      });
+    });
+
+    // Treat this job's batch as a process: e.g. 5% of prints fail normally; the rest of the shortfall is abnormal
+    document.getElementById('loss-use-job').addEventListener('click', function () {
+      var cs = root.JobShopCosting.calculateJobCostSheet(state.costInputs);
+      state.lossInputs = {
+        inputUnits: cs.quantity,
+        materialCost: cs.directMaterial,
+        labourCost: cs.directLabour,
+        overheadCost: Math.round((cs.directExpenses + cs.factoryOverheads) * 100) / 100,
+        normalLossPct: 5,
+        scrapValuePerUnit: 0,
+        actualOutput: Math.max(0, Math.round(cs.quantity * 0.92))
+      };
+      syncFields(LOSS_FIELDS, state.lossInputs);
+      renderAll();
+    });
+
+    document.querySelectorAll('[data-be-preset]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state = root.JobShopState.applyPreset(state, btn.getAttribute('data-be-preset'));
+        syncFields(BE_FIELDS, state.beInputs);
+        document.getElementById('be-job-note').textContent = '';
+        renderAll();
+      });
+    });
+
+    // Job as a CVP problem: prime cost is variable; factory, admin & selling overheads are treated as fixed
+    document.getElementById('be-use-job').addEventListener('click', function () {
+      var cs = root.JobShopCosting.calculateJobCostSheet(state.costInputs);
+      var q = cs.quantity || 1;
+      state.beInputs = {
+        sellingPrice: cs.perUnit.quotationPrice,
+        variableCost: Math.round(((cs.primeCost - cs.scrapCredit) / q) * 100) / 100,
+        fixedCost: Math.round((cs.factoryOverheads + cs.adminOverheads + cs.sellingOverheads) * 100) / 100,
+        actualUnits: q,
+        targetProfit: cs.profitAmount
+      };
+      syncFields(BE_FIELDS, state.beInputs);
+      document.getElementById('be-job-note').textContent =
+        'From this job: variable cost = prime cost per unit; factory, admin and selling overheads are treated as fixed for the batch.';
+      renderAll();
     });
 
     document.getElementById('btn-load-ebq-bench').addEventListener('click', function () {
