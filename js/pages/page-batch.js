@@ -23,6 +23,7 @@
     document.getElementById('mob-vendor-price').value = state.makeOrBuyInputs.vendorUnitPrice;
     document.getElementById('mob-vendor-freight').value = state.makeOrBuyInputs.vendorLogistics;
 
+    if (!state.lossInputs) state.lossInputs = lossInputsFromJob(); // first visit: start from this job
     syncFields(LOSS_FIELDS, state.lossInputs);
     syncFields(BE_FIELDS, state.beInputs);
   }
@@ -124,6 +125,24 @@
   var BE_FIELDS = [['be-sp', 'sellingPrice'], ['be-vc', 'variableCost'], ['be-fc', 'fixedCost'], ['be-units', 'actualUnits'], ['be-target', 'targetProfit']];
   var n2 = function (v) { return (Number(v) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 }); };
 
+  /**
+   * Treats this job's batch as a process: input = order quantity, costs from the cost sheet,
+   * 5% of prints assumed to fail normally, and 92% good output (so 3% is an abnormal loss to show).
+   * Every figure can be edited afterwards.
+   */
+  function lossInputsFromJob() {
+    var cs = root.JobShopCosting.calculateJobCostSheet(state.costInputs);
+    return {
+      inputUnits: cs.quantity,
+      materialCost: cs.directMaterial,
+      labourCost: cs.directLabour,
+      overheadCost: Math.round((cs.directExpenses + cs.factoryOverheads) * 100) / 100,
+      normalLossPct: 5,
+      scrapValuePerUnit: 0,
+      actualOutput: Math.max(0, Math.round(cs.quantity * 0.92))
+    };
+  }
+
   function syncFields(fields, obj) {
     fields.forEach(function (f) { document.getElementById(f[0]).value = Number(obj[f[1]]) || 0; });
   }
@@ -212,26 +231,9 @@
       inp.addEventListener('input', renderAll);
     });
 
-    document.querySelectorAll('[data-loss-preset]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        state = root.JobShopState.applyPreset(state, btn.getAttribute('data-loss-preset'));
-        syncFields(LOSS_FIELDS, state.lossInputs);
-        renderAll();
-      });
-    });
-
-    // Treat this job's batch as a process: e.g. 5% of prints fail normally; the rest of the shortfall is abnormal
+    // Refill the loss panel from the current job (e.g. after changing the cost sheet)
     document.getElementById('loss-use-job').addEventListener('click', function () {
-      var cs = root.JobShopCosting.calculateJobCostSheet(state.costInputs);
-      state.lossInputs = {
-        inputUnits: cs.quantity,
-        materialCost: cs.directMaterial,
-        labourCost: cs.directLabour,
-        overheadCost: Math.round((cs.directExpenses + cs.factoryOverheads) * 100) / 100,
-        normalLossPct: 5,
-        scrapValuePerUnit: 0,
-        actualOutput: Math.max(0, Math.round(cs.quantity * 0.92))
-      };
+      state.lossInputs = lossInputsFromJob();
       syncFields(LOSS_FIELDS, state.lossInputs);
       renderAll();
     });

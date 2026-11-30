@@ -8,13 +8,6 @@
 
   var STORAGE_KEY = 'jobshop_quote_engine_state_v2';
 
-  // Normal & abnormal loss benchmarks from the FCA Module 4 slides and Tutorial 9
-  var LOSS_PRESETS = {
-    apex_chemicals: { label: 'Apex Chemicals (Module 4 slide)', inputUnits: 10000, materialCost: 100000, labourCost: 26000, overheadCost: 20000, normalLossPct: 10, scrapValuePerUnit: 2, actualOutput: 8500 },
-    tutorial_9: { label: 'Tutorial 9 (5,000 units)', inputUnits: 5000, materialCost: 100000, labourCost: 30000, overheadCost: 25000, normalLossPct: 10, scrapValuePerUnit: 2, actualOutput: 4000 },
-    hydroglow: { label: 'HydroGlow Skincare (Module 4 slide)', inputUnits: 15000, materialCost: 225000, labourCost: 64000, overheadCost: 40000, normalLossPct: 8, scrapValuePerUnit: 3, actualOutput: 13200 }
-  };
-
   function clone(obj) {
     return JSON.parse(JSON.stringify(obj));
   }
@@ -117,8 +110,8 @@
         vendorUnitPrice: 220,
         vendorLogistics: 0
       },
-      // Process costing: normal & abnormal loss (default = Apex Chemicals, Module 4 slide)
-      lossInputs: Object.assign({}, LOSS_PRESETS.apex_chemicals),
+      // Process costing: normal & abnormal loss. null = fill from this job when page 3 first opens
+      lossInputs: null,
       // Marginal costing & break-even (default = steel water bottles, Module 4 slide)
       beInputs: { sellingPrice: 500, variableCost: 300, fixedCost: 300000, actualUnits: 1600, targetProfit: 60000 },
       // The user's own job, kept aside while a textbook benchmark is loaded
@@ -143,7 +136,7 @@
         costInputs: Object.assign({}, base.costInputs, parsed.costInputs || {}),
         ebqInputs: Object.assign({}, base.ebqInputs, parsed.ebqInputs || {}),
         makeOrBuyInputs: Object.assign({}, base.makeOrBuyInputs, parsed.makeOrBuyInputs || {}),
-        lossInputs: Object.assign({}, base.lossInputs, parsed.lossInputs || {}),
+        lossInputs: parsed.lossInputs && parsed.lossInputs.inputUnits != null ? parsed.lossInputs : null,
         beInputs: Object.assign({}, base.beInputs, parsed.beInputs || {}),
         savedJob: parsed.savedJob || null,
         ledger: parsed.ledger && Array.isArray(parsed.ledger.entries) ? parsed.ledger : base.ledger
@@ -257,8 +250,6 @@
         state.cadInput = clone(state.savedJob.cadInput);
         state.costInputs = clone(state.savedJob.costInputs);
       }
-    } else if (presetKey.indexOf('loss_') === 0 && LOSS_PRESETS[presetKey.slice(5)]) {
-      state.lossInputs = clone(LOSS_PRESETS[presetKey.slice(5)]);
     } else if (presetKey === 'be_bottles') {
       state.beInputs = { sellingPrice: 500, variableCost: 300, fixedCost: 300000, actualUnits: 1600, targetProfit: 60000 };
     } else if (presetKey === 'ebq_benchmark') {
