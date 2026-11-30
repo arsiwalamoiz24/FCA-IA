@@ -28,6 +28,12 @@
     return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
   }
 
+  /** ₹ amount in Indian format for narrations, e.g. ₹13,860 or ₹2,494.80 */
+  function rupees(n) {
+    var v = round2(n);
+    return '₹' + v.toLocaleString('en-IN', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 });
+  }
+
   function createEmptyLedger() {
     return {
       nextEntrySeq: 1,
@@ -89,7 +95,9 @@
       jobId: jobId,
       customerName: customer,
       lines: lines,
-      narration: 'Being credit sale booked on customer acceptance of Quote ' + quoteId + ' (' + jobId + ') for ' + customer + '.'
+      narration: gstAmount > 0
+        ? 'Being goods sold on credit to ' + customer + ' for ' + rupees(taxable) + ' plus GST of ' + rupees(gstAmount) + ' against Quote ' + quoteId + '.'
+        : 'Being goods sold on credit to ' + customer + ' for ' + rupees(taxable) + ' against Quote ' + quoteId + '.'
     };
 
     if (!validateEntryBalanced(entry)) {
@@ -117,7 +125,7 @@
           id: 'JE-' + String(next.nextEntrySeq).padStart(4, '0'),
           date: dateStr, type: 'JOB_COST_ABSORBED', quoteId: quoteId, jobId: jobId, customerName: customer,
           lines: wipLines,
-          narration: 'Being material, wages and overheads absorbed into ' + jobId + ' per Job Cost Sheet.'
+          narration: 'Being the cost of Job ' + jobId + ' recorded: material ' + rupees(dm) + ', wages ' + rupees(dl) + ' and overheads ' + rupees(oh) + '.'
         };
         if (!validateEntryBalanced(wipEntry)) throw new Error('Job cost entry rejected: Debits do not equal Credits.');
         next.nextEntrySeq += 1;
@@ -130,7 +138,7 @@
             { account: 'Cost of Sales', side: 'Dr', amount: total, party: jobId, opposite: 'To Job WIP (' + jobId + ')' },
             { account: 'Job WIP', side: 'Cr', amount: total, party: jobId, opposite: 'By Cost of Sales' }
           ],
-          narration: 'Being cost of completed ' + jobId + ' transferred to Cost of Sales.'
+          narration: 'Being the cost of the finished Job ' + jobId + ', ' + rupees(total) + ', moved to Cost of Sales.'
         });
         next.nextEntrySeq += 1;
       }
@@ -194,7 +202,7 @@
         { account: 'Bank / Cash', side: 'Dr', amount: amount, party: customer, opposite: 'To Sundry Debtors (' + customer + ')' },
         { account: 'Sundry Debtors', side: 'Cr', amount: amount, party: customer, opposite: 'By Bank / Cash (' + mode + ')' }
       ],
-      narration: 'Being payment received via ' + mode + ' from ' + customer + ' (Ref: ' + ref + ').'
+      narration: 'Being ' + rupees(amount) + ' received from ' + customer + ' by ' + mode + ', Ref. ' + ref + '.'
     };
 
     if (!validateEntryBalanced(entry)) {
