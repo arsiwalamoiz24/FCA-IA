@@ -225,6 +225,10 @@
       renderMetricsTable();
       recalculateAndRender();
       root.JobShopNav.renderJobStatusBar();
+      if (errEl && metrics.isClosed === false) {
+        errEl.textContent = 'Warning: ' + metrics.warnings[metrics.warnings.length - 1];
+        errEl.style.display = 'block';
+      }
     } catch (err) {
       if (errEl) {
         errEl.textContent = 'STL Error: ' + (err.message || 'Invalid STL file');
@@ -260,7 +264,10 @@
       '<tr><td>Net Solid Volume (Divergence Theorem)</td><td class="num"><strong>' + currentMetrics.volumeCm3.toFixed(3) + ' cm&sup3;</strong></td></tr>' +
       '<tr><td>Total Surface Area</td><td class="num">' + currentMetrics.surfaceAreaCm2.toFixed(2) + ' cm&sup2;</td></tr>' +
       '<tr><td>Bounding Envelope Volume</td><td class="num">' + currentMetrics.bboxVolumeCm3.toFixed(3) + ' cm&sup3;</td></tr>' +
-      '<tr><td>Triangle Facet Count</td><td class="num">' + currentMetrics.facetCount.toLocaleString('en-IN') + ' tris</td></tr>';
+      '<tr><td>Triangle Facet Count</td><td class="num">' + currentMetrics.facetCount.toLocaleString('en-IN') + ' tris</td></tr>' +
+      (currentMetrics.isClosed === undefined ? '' :
+        '<tr><td>Watertight (Closed Mesh)<span class="working-subline">Units assumed: millimetres</span></td><td class="num">' +
+        (currentMetrics.isClosed ? 'Yes' : '<strong>No &mdash; ' + currentMetrics.openEdgeCount + ' open edges</strong>') + '</td></tr>');
   }
 
   function populateMaterialOptions() {

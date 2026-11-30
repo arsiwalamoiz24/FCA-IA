@@ -34,6 +34,7 @@
     document.getElementById('cs-mhr').value = state.costInputs.machineHourRate;
     document.getElementById('cs-foh-pct').value = state.costInputs.factoryOhPct;
     document.getElementById('cs-foh-fixed').value = state.costInputs.factoryOhFixed;
+    document.getElementById('cs-foh-actual').value = state.costInputs.actualFactoryOverhead == null ? '' : state.costInputs.actualFactoryOverhead;
 
     document.getElementById('cs-aoh-mode').value = state.costInputs.adminOhMode;
     document.getElementById('cs-aoh-pct').value = state.costInputs.adminOhPct;
@@ -88,6 +89,8 @@
     state.costInputs.machineHourRate = Number(document.getElementById('cs-mhr').value) || 0;
     state.costInputs.factoryOhPct = Number(document.getElementById('cs-foh-pct').value) || 0;
     state.costInputs.factoryOhFixed = Number(document.getElementById('cs-foh-fixed').value) || 0;
+    var actualRaw = document.getElementById('cs-foh-actual').value;
+    state.costInputs.actualFactoryOverhead = actualRaw === '' ? null : (Number(actualRaw) || 0);
 
     state.costInputs.adminOhMode = document.getElementById('cs-aoh-mode').value;
     state.costInputs.adminOhPct = Number(document.getElementById('cs-aoh-pct').value) || 0;
@@ -142,6 +145,18 @@
       '<strong>Pricing Audit:</strong> Target Profit of <strong>' + fmt(res.profitAmount) + '</strong> equals ' +
       '<strong>' + res.effectiveMarkupOnCost.toFixed(2) + '% Markup on Cost</strong> and ' +
       '<strong>' + res.effectiveMarginOnSales.toFixed(2) + '% Gross Margin on Sales</strong>.';
+
+    var absEl = document.getElementById('absorption-note');
+    if (res.absorption) {
+      var a = res.absorption;
+      absEl.style.display = 'block';
+      absEl.className = 'callout ' + (a.status === 'UNDER-ABSORBED' ? 'callout-rust' : 'callout-forest');
+      absEl.innerHTML = '<strong>Overhead Absorption:</strong> Absorbed ' + fmt(a.absorbed) +
+        ' vs Actual ' + fmt(a.actual) + ' &rArr; <strong>' + esc(a.status) +
+        (a.difference > 0 ? ' by ' + fmt(a.difference) : '') + '</strong>. ' + esc(a.treatment);
+    } else {
+      absEl.style.display = 'none';
+    }
 
     root.JobShopNav.renderJobStatusBar();
   }

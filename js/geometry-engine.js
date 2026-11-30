@@ -38,6 +38,9 @@
    * using Three.js STLLoader when available, falling back to direct binary/ASCII parser.
    */
   function extractVerticesFromBuffer(arrayBuffer, threeStlLoaderClass) {
+    if (!arrayBuffer || arrayBuffer.byteLength === 0) {
+      throw new Error('File is empty: please upload a valid .STL mesh.');
+    }
     if (threeStlLoaderClass) {
       var loader = new threeStlLoaderClass();
       var geometry = loader.parse(arrayBuffer);
@@ -128,6 +131,28 @@
       surfaceAreaMm2 += 0.5 * Math.sqrt(ax * ax + ay * ay + az * az);
     }
 
+    // Watertight check: in a closed (2-manifold) mesh every edge is shared by exactly 2 facets.
+    // Volume from the divergence theorem is only meaningful for closed meshes.
+    var edgeCounts = {};
+    function vkey(idx) {
+      return roundN(vertices[idx], 4) + ',' + roundN(vertices[idx + 1], 4) + ',' + roundN(vertices[idx + 2], 4);
+    }
+    for (var e = 0; e < facetCount; e++) {
+      var k = [vkey(e * 9), vkey(e * 9 + 3), vkey(e * 9 + 6)];
+      for (var s = 0; s < 3; s++) {
+        var a = k[s], b = k[(s + 1) % 3];
+        var ek = a < b ? a + '|' + b : b + '|' + a;
+        edgeCounts[ek] = (edgeCounts[ek] || 0) + 1;
+      }
+    }
+    var openEdges = 0;
+    Object.keys(edgeCounts).forEach(function (ek) { if (edgeCounts[ek] !== 2) openEdges += 1; });
+    var isClosed = openEdges === 0;
+    var warnings = ['Units assumed to be millimetres (STL files carry no unit information).'];
+    if (!isClosed) {
+      warnings.push('Mesh is not watertight (' + openEdges + ' open/non-manifold edges): computed volume may be inaccurate. Repair the mesh before quoting.');
+    }
+
     var dimX = maxX - minX;
     var dimY = maxY - minY;
     var dimZ = maxZ - minZ;
@@ -145,6 +170,10 @@
       volumeCm3: roundN(volumeCm3, 3),
       surfaceAreaCm2: roundN(surfaceAreaCm2, 2),
       bboxVolumeCm3: roundN(bboxVolumeCm3, 3),
+      isClosed: isClosed,
+      openEdgeCount: openEdges,
+      unitsAssumed: 'mm',
+      warnings: warnings,
       geometry: geometry || null
     };
   }

@@ -48,6 +48,27 @@
       factoryWorking = 'Fixed factory overhead allocation';
     }
 
+    // Under- / Over-absorption of factory overheads (Module 3).
+    // Absorbed = overhead charged to the job at the predetermined rate above.
+    // Actual > Absorbed => UNDER-absorbed; Actual < Absorbed => OVER-absorbed.
+    var absorption = null;
+    if (p.actualFactoryOverhead !== undefined && p.actualFactoryOverhead !== null && p.actualFactoryOverhead !== '') {
+      var actualFoh = Math.max(0, Number(p.actualFactoryOverhead) || 0);
+      var absorptionDiff = round2(actualFoh - factoryOverheads);
+      var absorptionStatus = 'EXACTLY ABSORBED';
+      if (absorptionDiff > 0.005) absorptionStatus = 'UNDER-ABSORBED';
+      else if (absorptionDiff < -0.005) absorptionStatus = 'OVER-ABSORBED';
+      absorption = {
+        absorbed: factoryOverheads,
+        actual: round2(actualFoh),
+        difference: round2(Math.abs(absorptionDiff)),
+        status: absorptionStatus,
+        treatment: absorptionStatus === 'EXACTLY ABSORBED'
+          ? 'No adjustment required.'
+          : 'Written off to Costing Profit & Loss A/c (or adjusted via a supplementary rate); the job cost is not changed.'
+      };
+    }
+
     var scrapCredit = Math.max(0, Number(p.scrapCredit) || 0);
     var worksCost = round2(Math.max(0, primeCost + factoryOverheads - scrapCredit));
 
@@ -124,6 +145,7 @@
       primeCost: primeCost,
       factoryOverheads: factoryOverheads,
       factoryWorking: factoryWorking,
+      absorption: absorption,
       scrapCredit: round2(scrapCredit),
       worksCost: worksCost,
       adminOverheads: adminOverheads,
